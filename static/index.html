@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Mdcon" />
+  <meta name="theme-color" content="#070D12" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icon.png" />
+  <link rel="icon" type="image/png" href="/static/icon.png" />
+  <title>Mdcon</title>
+  <style>
+    :root {
+      --bg: #070D12;
+      --surface: rgba(14, 24, 33, 0.84);
+      --accent: #06B6D4;
+      --accent2: #22D3EE;
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      transition: background 0.35s ease;
+      overflow-x: hidden;
+    }
+    #fxCanvas {
+      position: fixed; inset: 0;
+      width: 100%; height: 100%;
+      pointer-events: none; z-index: 0;
+    }
+    .app {
+      position: relative; z-index: 2;
+      max-width: 520px; margin: 0 auto;
+      padding: calc(env(safe-area-inset-top, 10px) + 12px) 14px calc(env(safe-area-inset-bottom, 16px) + 96px);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+    }
+    .top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-logo {
+      width: 42px; height: 42px; border-radius: 13px; overflow: hidden; flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    }
+    .brand-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .brand-name { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 6px; }
+    .badge {
+      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 52%, transparent);
+      color: #fff;
+    }
+    .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pill-btn {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #fff;
+      border-radius: 12px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .pill-btn.on {
+      background: color-mix(in srgb, var(--accent) 24%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      background: rgba(0,0,0,0.36); border: 1px solid var(--border);
+      border-radius: 14px; padding: 4px; margin-top: 11px;
+    }
+    .tab-btn {
+      border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 700;
+      padding: 9px 6px; border-radius: 10px; cursor: pointer; transition: 0.2s;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+    }
+    .stepper {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px;
+    }
+    .step-nav {
+      width: 34px; height: 32px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .theme-select {
+      flex: 1; height: 32px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.36); color: #fff; font-size: 12px; font-weight: 700;
+      padding: 0 10px; outline: none;
+    }
+    .eyebrow { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .input {
+      width: 100%; border-radius: 14px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.34); color: #fff; padding: 12px 13px; font-size: 14px; outline: none;
+    }
+    .input:focus { border-color: var(--accent); }
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+    .btn {
+      flex: 1; border: 1px solid var(--border); border-radius: 13px; padding: 11px 10px;
+      background: rgba(255,255,255,0.06); color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .btn.primary {
+      border: 0; background: linear-gradient(135deg, var(--accent), var(--accent2));
+      padding: 14px; font-size: 14.5px; font-weight: 800;
+      box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent);
+    }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .fmt-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .fmt-card {
+      border-radius: 15px; border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+      padding: 11px 12px; text-align: left; color: #fff; cursor: pointer;
+    }
+    .fmt-card.active {
+      background: color-mix(in srgb, var(--accent) 20%, transparent);
+      border-color: var(--accent);
+    }
+    .fmt-title { font-size: 13px; font-weight: 800; }
+    .fmt-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+    .probe-box {
+      display: flex; gap: 10px; align-items: center; margin-top: 10px;
+      padding: 10px; border-radius: 14px; background: rgba(0,0,0,0.30); border: 1px solid var(--border);
+    }
+    .probe-box img { width: 72px; height: 50px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
+    .search-item { display: flex; flex-direction: column; gap: 10px; }
+    .search-top { display: flex; gap: 10px; align-items: center; }
+    .search-top img { width: 84px; height: 56px; object-fit: cover; border-radius: 10px; flex-shrink: 0; background: rgba(255,255,255,0.06); }
+    .small-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sm-pill {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #fff;
+      border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .sm-pill.accent {
+      background: color-mix(in srgb, var(--accent) 24%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+    .hidden { display: none !important; }
+    .ios-tip {
+      font-size: 11.5px; line-height: 1.45; color: #E2E8F0;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      background: color-mix(in srgb, var(--accent) 14%, rgba(10,16,24,0.9));
+    }
+    .player-bar {
+      position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 10px) + 10px);
+      max-width: 496px; margin: 0 auto; z-index: 20;
+      background: rgba(11, 16, 26, 0.96); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      border-radius: 18px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+    }
+    .player-bar audio { width: 100%; height: 32px; margin-top: 6px; }
+    .toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 12px) + 20px);
+      transform: translateX(-50%); z-index: 30;
+      background: rgba(10, 14, 22, 0.96); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+      color: #fff; font-size: 12.5px; font-weight: 700; padding: 10px 16px; border-radius: 14px;
+      white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
+    }
+    details summary { cursor: pointer; font-size: 13px; font-weight: 700; list-style: none; display: flex; justify-content: space-between; }
+    details summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="fxCanvas"></canvas>
+
+  <div class="app">
+    <div id="iosTip" class="card ios-tip hidden">
+      <span><strong>iPhone İpucu:</strong> Uygulama gibi kullanmak için Safari'de alttaki <strong>Paylaş → Ana Ekrana Ekle</strong>'ye dokun.</span>
+      <button type="button" class="sm-pill" onclick="document.getElementById('iosTip').classList.add('hidden')">Tamam</button>
+    </div>
+
+    <header class="card">
+      <div class="top-row">
+        <div class="brand">
+          <div class="brand-logo"><img src="/static/icon.png" alt="Mdcon" /></div>
+          <div style="min-width:0;">
+            <div class="brand-name">Mdcon <span id="platBadge" class="badge">Evrensel</span></div>
+            <div id="subText" class="sub">Paylaş veya bağlantı yapıştır</div>
+          </div>
+        </div>
+        <button type="button" id="fxBtn" class="pill-btn on">✨ FX</button>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn" data-tab="search">Arama</button>
+        <button type="button" class="tab-btn active" data-tab="download">İndirme</button>
+        <button type="button" class="tab-btn" data-tab="history">Geçmiş</button>
+      </div>
+
+      <div class="stepper">
+        <button type="button" id="prevTheme" class="step-nav">‹</button>
+        <select id="themeSelect" class="theme-select"></select>
+        <button type="button" id="nextTheme" class="step-nav">›</button>
+      </div>
+    </header>
+
+    <!-- DOWNLOAD TAB -->
+    <section id="tab-download" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="card">
+        <div class="eyebrow"><span>Medya Bağlantısı</span><span id="platLabel">Evrensel</span></div>
+        <input id="urlInput" class="input" type="url" placeholder="YouTube, Instagram, Reddit, TikTok, SoundCloud..." autocomplete="off" />
+        <div class="row">
+          <button type="button" id="btnPaste" class="btn">Yapıştır</button>
+          <button type="button" id="btnProbe" class="btn">Analiz Et</button>
+          <button type="button" id="btnClear" class="btn">Temizle</button>
+        </div>
+        <div id="probeBox" class="probe-box hidden">
+          <img id="probeThumb" src="" alt="" />
+          <div style="min-width:0;flex:1;">
+            <div id="probeTitle" style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+            <div id="probeSummary" class="sub" style="margin-top:3px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="eyebrow"><span>Format &amp; Kalite</span></div>
+        <div class="fmt-grid" id="fmtGrid">
+          <button type="button" class="fmt-card active" data-mode="video_1080"><div class="fmt-title">Video 1080p</div><div class="fmt-sub">Full HD MP4</div></button>
+          <button type="button" class="fmt-card" data-mode="video_720"><div class="fmt-title">Video 720p</div><div class="fmt-sub">Hızlı &amp; Hafif</div></button>
+          <button type="button" class="fmt-card" data-mode="mp3_320"><div class="fmt-title">Ses MP3</div><div class="fmt-sub">320 kbps + Kapak</div></button>
+          <button type="button" class="fmt-card" data-mode="m4a"><div class="fmt-title">Ses M4A</div><div class="fmt-sub">iPhone Uyumlu</div></button>
+        </div>
+        <div style="margin-top:10px;">
+          <input id="customName" class="input" type="text" placeholder="Otomatik temiz dosya adı..." />
+        </div>
+        <div class="row">
+          <button type="button" id="btnDownload" class="btn primary">İndir</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary><span>Kesit Kırpıcı (İsteğe Bağlı)</span><span style="color:var(--muted);">▾</span></summary>
+          <div class="row" style="margin-top:10px;">
+            <input id="clipStart" class="input" type="text" placeholder="Başlangıç (0:00)" />
+            <input id="clipEnd" class="input" type="text" placeholder="Bitiş (1:00)" />
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- SEARCH TAB -->
+    <section id="tab-search" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="card">
+        <div class="tabs" style="margin-top:0;margin-bottom:10px;">
+          <button type="button" class="tab-btn active" data-src="youtube">YouTube</button>
+          <button type="button" class="tab-btn" data-src="ytmusic">YT Music</button>
+          <button type="button" class="tab-btn" data-src="soundcloud">SoundCloud</button>
+        </div>
+        <div class="row" style="margin-top:0;">
+          <input id="searchInput" class="input" type="search" placeholder="Şarkı, sanatçı veya video ara..." />
+          <button type="button" id="btnSearch" class="btn primary" style="flex:0 0 82px;padding:10px;">Ara</button>
+        </div>
+      </div>
+      <div id="searchList" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </section>
+
+    <!-- HISTORY TAB -->
+    <section id="tab-history" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+        <span id="histCount" style="font-size:13px;font-weight:800;">0 kayıt</span>
+        <button type="button" id="btnClearHist" class="sm-pill">Temizle</button>
+      </div>
+      <div id="histList" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </section>
+  </div>
+
+  <!-- Live Audio Preview Bar -->
+  <div id="playerBar" class="player-bar hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div id="playerTitle" style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Önizleme</div>
+      <button type="button" class="sm-pill" onclick="closePreview()">✕</button>
+    </div>
+    <audio id="audioEl" controls playsinline></audio>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+    if (isIOS && !isStandalone) document.getElementById('iosTip').classList.remove('hidden');
+
+    const THEMES = [
+      { id: 'auto', name: 'Oto Palet', bg: '#070D12', surface: 'rgba(14,24,33,0.84)', accent: '#06B6D4', accent2: '#22D3EE' },
+      { id: 'northern-forest', name: 'Kuzey Ormanı', bg: '#06120B', surface: 'rgba(11,29,17,0.84)', accent: '#10B981', accent2: '#F59E0B' },
+      { id: 'amethyst-velvet', name: 'Ametist Gece', bg: '#12081C', surface: 'rgba(28,12,42,0.84)', accent: '#A855F7', accent2: '#EC4899' },
+      { id: 'chrono-steampunk', name: 'Amber Dust', bg: '#0D0905', surface: 'rgba(22,16,8,0.85)', accent: '#E09F3E', accent2: '#B86B35' },
+      { id: 'digital-matrix', name: 'Digital Matrix', bg: '#020703', surface: 'rgba(4,14,6,0.86)', accent: '#00E676', accent2: '#00A152' },
+      { id: 'sakura-zen', name: 'Sakura Zen', bg: '#080612', surface: 'rgba(16,14,28,0.85)', accent: '#F472B6', accent2: '#EC4899' },
+      { id: 'arctic-blizzard', name: 'Winter Frost', bg: '#050C18', surface: 'rgba(13,30,54,0.85)', accent: '#38BDF8', accent2: '#BAE6FD' },
+      { id: 'obsidian-gold', name: 'Obsidian Gold', bg: '#09090B', surface: 'rgba(18,18,22,0.88)', accent: '#D4AF37', accent2: '#DFBE6F' },
+      { id: 'midnight-espresso', name: 'Midnight Espresso', bg: '#0D0806', surface: 'rgba(23,16,12,0.88)', accent: '#C87D55', accent2: '#E0A96D' },
+      { id: 'velvet-bordeaux', name: 'Velvet Bordeaux', bg: '#11060B', surface: 'rgba(27,11,18,0.88)', accent: '#BE4B6E', accent2: '#D8A48F' },
+      { id: 'moonlit-bamboo', name: 'Moonlit Bamboo', bg: '#060D0A', surface: 'rgba(13,24,19,0.88)', accent: '#5E9C76', accent2: '#A3C9A8' },
+    ];
+
+    const PLATFORMS = {
+      youtube: { name: 'YouTube', bg: '#110707', surface: 'rgba(28,14,14,0.85)', accent: '#EF4444', accent2: '#F87171' },
+      ytmusic: { name: 'YT Music', bg: '#12070B', surface: 'rgba(30,14,21,0.85)', accent: '#F43F5E', accent2: '#FB7185' },
+      instagram: { name: 'Instagram', bg: '#12070E', surface: 'rgba(29,14,24,0.85)', accent: '#EC4899', accent2: '#F472B6' },
+      reddit: { name: 'Reddit', bg: '#100A07', surface: 'rgba(27,18,13,0.85)', accent: '#F97316', accent2: '#FB923C' },
+      facebook: { name: 'Facebook', bg: '#070C16', surface: 'rgba(15,24,42,0.85)', accent: '#1877F2', accent2: '#3B82F6' },
+      soundcloud: { name: 'SoundCloud', bg: '#110B07', surface: 'rgba(29,20,14,0.85)', accent: '#FB923C', accent2: '#FDBA74' },
+      universal: { name: 'Evrensel', bg: '#070D12', surface: 'rgba(14,24,33,0.84)', accent: '#06B6D4', accent2: '#22D3EE' },
+    };
+
+    let state = {
+      tab: 'download',
+      themeId: localStorage.getItem('mdcon_web_theme') || 'auto',
+      fx: localStorage.getItem('mdcon_web_fx') !== '0',
+      platform: 'universal',
+      mode: 'video_1080',
+      searchSource: 'youtube',
+      history: JSON.parse(localStorage.getItem('mdcon_web_hist') || '[]'),
+    };
+
+    const themeSelect = document.getElementById('themeSelect');
+    THEMES.forEach((t, i) => {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = `${t.name} (${i + 1}/${THEMES.length})`;
+      themeSelect.appendChild(opt);
+    });
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__tTimer);
+      window.__tTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function applyPalette() {
+      const p = PLATFORMS[state.platform] || PLATFORMS.universal;
+      const t = THEMES.find(x => x.id === state.themeId) || THEMES[0];
+      const pal = state.themeId === 'auto' ? p : t;
+      const r = document.documentElement.style;
+      r.setProperty('--bg', pal.bg);
+      r.setProperty('--surface', pal.surface);
+      r.setProperty('--accent', pal.accent);
+      r.setProperty('--accent2', pal.accent2);
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', pal.bg);
+      document.getElementById('platBadge').textContent = p.name;
+      document.getElementById('platLabel').textContent = p.name;
+      themeSelect.value = state.themeId;
+      document.getElementById('fxBtn').classList.toggle('on', state.fx);
+    }
+
+    function setTheme(id) {
+      state.themeId = id;
+      localStorage.setItem('mdcon_web_theme', id);
+      applyPalette();
+    }
+
+    themeSelect.addEventListener('change', () => setTheme(themeSelect.value));
+    document.getElementById('prevTheme').onclick = () => {
+      const idx = THEMES.findIndex(x => x.id === state.themeId);
+      setTheme(THEMES[(idx - 1 + THEMES.length) % THEMES.length].id);
+    };
+    document.getElementById('nextTheme').onclick = () => {
+      const idx = THEMES.findIndex(x => x.id === state.themeId);
+      setTheme(THEMES[(idx + 1) % THEMES.length].id);
+    };
+    document.getElementById('fxBtn').onclick = () => {
+      state.fx = !state.fx;
+      localStorage.setItem('mdcon_web_fx', state.fx ? '1' : '0');
+      applyPalette();
+    };
+
+    document.querySelectorAll('[data-tab]').forEach(btn => {
+      btn.onclick = () => {
+        state.tab = btn.dataset.tab;
+        document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b === btn));
+        ['download', 'search', 'history'].forEach(id => {
+          document.getElementById('tab-' + id).classList.toggle('hidden', id !== state.tab);
+        });
+        if (state.tab === 'search' && state.themeId === 'auto') {
+          state.platform = state.searchSource;
+          applyPalette();
+        }
+        if (state.tab === 'history') renderHistory();
+      };
+    });
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.onclick = () => {
+        state.mode = btn.dataset.mode;
+        document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b === btn));
+      };
+    });
+
+    document.querySelectorAll('[data-src]').forEach(btn => {
+      btn.onclick = () => {
+        state.searchSource = btn.dataset.src;
+        document.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('active', b === btn));
+        if (state.themeId === 'auto') {
+          state.platform = state.searchSource;
+          applyPalette();
+        }
+      };
+    });
+
+    document.getElementById('btnPaste').onclick = async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          document.getElementById('urlInput').value = txt.trim();
+          runProbe();
+        }
+      } catch (_) {
+        showToast('Linki kutuya basılı tutup yapıştırabilirsin');
+      }
+    };
+
+    document.getElementById('btnClear').onclick = () => {
+      document.getElementById('urlInput').value = '';
+      document.getElementById('customName').value = '';
+      document.getElementById('probeBox').classList.add('hidden');
+      state.platform = 'universal';
+      applyPalette();
+    };
+
+    async function runProbe() {
+      const url = document.getElementById('urlInput').value.trim();
+      if (!url) return showToast('Önce bağlantı yapıştır');
+      document.getElementById('subText').textContent = 'Analiz ediliyor...';
+      try {
+        const r = await fetch('/api/probe', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        const d = await r.json();
+        if (d.ok) {
+          state.platform = d.platform || 'universal';
+          applyPalette();
+          document.getElementById('probeTitle').textContent = d.title || 'Medya';
+          document.getElementById('probeSummary').textContent = d.summary || d.platform_name || '';
+          document.getElementById('probeThumb').src = d.thumbnail || '/static/icon.png';
+          document.getElementById('probeBox').classList.remove('hidden');
+          if (d.suggested_filename) document.getElementById('customName').value = d.suggested_filename;
+          document.getElementById('subText').textContent = d.summary || 'Hazır';
+        } else {
+          showToast(d.error || 'Analiz başarısız');
+          document.getElementById('subText').textContent = 'Paylaş veya bağlantı yapıştır';
+        }
+      } catch (_) {
+        showToast('Bağlantı hatası');
+        document.getElementById('subText').textContent = 'Paylaş veya bağlantı yapıştır';
+      }
+    }
+    document.getElementById('btnProbe').onclick = runProbe;
+
+    async function startDownload(url, mode, customFilename = '') {
+      if (!url) return showToast('Önce bağlantı yapıştır');
+      const btn = document.getElementById('btnDownload');
+      btn.disabled = true;
+      btn.textContent = 'Hazırlanıyor...';
+      showToast('Sunucuda hazırlanıyor, birkaç saniye bekle...');
+      try {
+        const r = await fetch('/api/download', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url, mode, custom_filename: customFilename,
+            clip_start: document.getElementById('clipStart').value.trim(),
+            clip_end: document.getElementById('clipEnd').value.trim(),
+          }),
+        });
+        const d = await r.json();
+        if (d.ok && d.download_url) {
+          state.history.unshift({
+            title: d.title || d.filename,
+            url, mode, platform_name: d.platform_name || 'Mdcon',
+            thumb: d.thumb || '', date: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+          });
+          state.history = state.history.slice(0, 40);
+          localStorage.setItem('mdcon_web_hist', JSON.stringify(state.history));
+          showToast('İndirme başlıyor ✓');
+          const a = document.createElement('a');
+          a.href = d.download_url;
+          a.download = d.filename || '';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else {
+          showToast(d.error || 'İndirme başarısız');
+        }
+      } catch (_) {
+        showToast('İndirme sırasında hata oluştu');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'İndir';
+      }
+    }
+
+    document.getElementById('btnDownload').onclick = () => {
+      startDownload(
+        document.getElementById('urlInput').value.trim(),
+        state.mode,
+        document.getElementById('customName').value.trim(),
+      );
+    };
+
+    async function runSearch() {
+      const q = document.getElementById('searchInput').value.trim();
+      if (!q) return;
+      const btn = document.getElementById('btnSearch');
+      btn.disabled = true; btn.textContent = '...';
+      try {
+        const r = await fetch('/api/search', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: state.searchSource, query: q }),
+        });
+        const d = await r.json();
+        const list = document.getElementById('searchList');
+        list.innerHTML = '';
+        if (!d.ok || !d.items || !d.items.length) {
+          list.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);font-size:13px;">${d.error || 'Sonuç bulunamadı.'}</div>`;
+          return;
+        }
+        d.items.forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'card search-item';
+          card.innerHTML = `
+            <div class="search-top">
+              <img src="${item.thumb || '/static/icon.png'}" alt="" />
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${item.title || ''}</div>
+                <div class="sub" style="margin-top:3px;">${item.meta || ''}</div>
+              </div>
+            </div>
+            <div class="small-row">
+              <button type="button" class="sm-pill accent" data-act="prev">▶ Dinle</button>
+              <button type="button" class="sm-pill accent" data-act="mp3">Ses MP3</button>
+              <button type="button" class="sm-pill" data-act="m4a">Ses M4A</button>
+              <button type="button" class="sm-pill" data-act="vid">Video</button>
+            </div>`;
+          card.querySelector('[data-act="prev"]').onclick = () => playPreview(item.url, item.title);
+          card.querySelector('[data-act="mp3"]').onclick = () => startDownload(item.url, 'mp3_320', '');
+          card.querySelector('[data-act="m4a"]').onclick = () => startDownload(item.url, 'm4a', '');
+          card.querySelector('[data-act="vid"]').onclick = () => startDownload(item.url, 'video_1080', '');
+          list.appendChild(card);
+        });
+      } catch (_) {
+        showToast('Arama hatası');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Ara';
+      }
+    }
+    document.getElementById('btnSearch').onclick = runSearch;
+    document.getElementById('searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+
+    async function playPreview(url, title) {
+      showToast('Önizleme açılıyor...');
+      try {
+        const r = await fetch('/api/preview', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        const d = await r.json();
+        if (d.ok && d.stream_url) {
+          document.getElementById('playerTitle').textContent = d.title || title || 'Önizleme';
+          const audio = document.getElementById('audioEl');
+          audio.src = d.stream_url;
+          audio.play().catch(() => {});
+          document.getElementById('playerBar').classList.remove('hidden');
+        } else {
+          showToast(d.error || 'Önizleme açılamadı');
+        }
+      } catch (_) {
+        showToast('Önizleme hatası');
+      }
+    }
+    function closePreview() {
+      const audio = document.getElementById('audioEl');
+      audio.pause(); audio.src = '';
+      document.getElementById('playerBar').classList.add('hidden');
+    }
+
+    function renderHistory() {
+      document.getElementById('histCount').textContent = `${state.history.length} kayıt`;
+      const box = document.getElementById('histList');
+      box.innerHTML = '';
+      if (!state.history.length) {
+        box.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);font-size:13px;">Henüz indirme yok.</div>';
+        return;
+      }
+      state.history.forEach(h => {
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.innerHTML = `
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px;">
+            <span class="badge">${h.platform_name}</span><span>${h.date || ''}</span>
+          </div>
+          <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">${h.title}</div>
+          <div class="small-row"><button type="button" class="sm-pill accent">Tekrar İndir</button></div>`;
+        c.querySelector('button').onclick = () => startDownload(h.url, h.mode || 'video_1080');
+        box.appendChild(c);
+      });
+    }
+    document.getElementById('btnClearHist').onclick = () => {
+      state.history = [];
+      localStorage.setItem('mdcon_web_hist', '[]');
+      renderHistory();
+      showToast('Geçmiş temizlendi');
+    };
+
+    // Lightweight 60 FPS Ambient Particles
+    const canvas = document.getElementById('fxCanvas');
+    const ctx = canvas.getContext('2d');
+    const pts = Array.from({ length: 34 }, () => ({
+      x: Math.random(), y: Math.random(), r: 1.5 + Math.random() * 3.2,
+      vy: 0.0005 + Math.random() * 0.0014, ph: Math.random() * 6.28,
+    }));
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize); resize();
+    let tick = 0;
+    function frame() {
+      requestAnimationFrame(frame);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!state.fx) return;
+      tick += 0.015;
+      const cs = getComputedStyle(document.documentElement);
+      const a1 = cs.getPropertyValue('--accent').trim();
+      const a2 = cs.getPropertyValue('--accent2').trim();
+      const w = canvas.width, h = canvas.height;
+      const g = ctx.createRadialGradient(w * 0.25, h * 0.12, 10, w * 0.25, h * 0.12, w * 0.8);
+      g.addColorStop(0, a1 + '30'); g.addColorStop(1, 'transparent');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      pts.forEach((p, i) => {
+        p.y = (p.y - p.vy + 1) % 1;
+        const x = ((p.x + Math.sin(tick + p.ph) * 0.02 + 1) % 1) * w;
+        const y = p.y * h;
+        ctx.fillStyle = (i % 2 === 0 ? a1 : a2) + '66';
+        ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    applyPalette();
+    frame();
+  </script>
+</body>
+</html>
