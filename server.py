@@ -47,7 +47,7 @@ def _cleanup_expired_jobs():
     expired_dirs: List[Path] = []
     with _tokens_lock:
         for tok in list(_file_tokens.keys()):
-            if now - _file_tokens[tok]['created'] > 900:  # 15 minutes
+            if now - _file_tokens[tok]['created'] > 180:  # 3 minutes
                 expired_dirs.append(Path(_file_tokens[tok]['dir']))
                 _file_tokens.pop(tok, None)
     for d in expired_dirs:
@@ -240,6 +240,9 @@ def api_download(req: DownloadReq):
         postprocessors.append(pp)
         postprocessors.append({'key': 'FFmpegMetadata'})
         postprocessors.append({'key': 'EmbedThumbnail'})
+    elif mode == 'mute_video':
+        opts['format'] = 'bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[ext=mp4]/best'
+        opts['postprocessor_args'] = {'ffmpeg': ['-an']}
     elif mode == 'video_720':
         opts['format'] = 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]/best'
         opts['merge_output_format'] = 'mp4'

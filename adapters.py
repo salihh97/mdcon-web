@@ -221,23 +221,152 @@ def _http_get_text(url: str, headers: Optional[Dict[str, str]] = None, timeout: 
         return resp.read().decode('utf-8', errors='replace')
 
 
+UA_REDDIT = 'android:com.salih.mdcon:v4.0 (by /u/mdcon_app)'
+
+
+def _reddit_audio_candidates(fallback_url: str) -> List[str]:
+    """Derive direct v.redd.it DASH audio track URLs from fallback_url."""
+    if not fallback_url or 'v.redd.it/' not in fallback_url:
+        return []
+    base = fallback_url.split('?')[0].rsplit('/', 1)[0]
+    return [
+        f'{base}/DASH_AUDIO_128.mp4',
+        f'{base}/DASH_AUDIO_64.mp4',
+        f'{base}/DASH_audio.mp4',
+        f'{base}/audio',
+    ]
+
+
+def _extract_meta(body: str, key: str) -> str:
+    m = re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(key)}["\'][^>]+content=["\']([^"\']+)["\']', body, re.IGNORECASE)
+    if not m:
+        m = re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{re.escape(key)}["\']', body, re.IGNORECASE)
+    return html.unescape(m.group(1)).strip() if m else ''
+
+
+UA_EMBED_BOT = 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)'
+
+
+def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]]:
+    """Fallback via rxddit.com / vxreddit.com OpenGraph tags (using Discordbot UA so they serve embed HTML instead of redirecting to reddit.com)."""
+    for host in ('https://www.rxddit.com', 'https://vxreddit.com'):
+        try:
+            body = _http_get_text(
+                f'{host}{path}/',
+                headers={'User-Agent': UA_EMBED_BOT, 'Accept': 'text/html'},
+                timeout=12,
+            )
+        except Exception:
+            continue
+
+        title = _extract_meta(body, 'og:title') or _extract_meta(body, 'twitter:title') or 'Reddit Gönderisi'
+        vid_url = (
+            _extract_meta(body, 'og:video:secure_url')
+            or _extract_meta(body, 'og:video:url')
+            or _extract_meta(body, 'og:video')
+            or _extract_meta(body, 'twitter:player:stream')
+        )
+        img_url = _extract_meta(body, 'og:image') or _extract_meta(body, 'twitter:image')
+        sub_m = re.search(r'/(r/[A-Za-z0-9_]+)', path)
+        subreddit = sub_m.group(1) if sub_m else 'reddit'
+
+        # Collect gallery images if multiple i.redd.it URLs appear
+        gallery_urls: List[str] = []
+        for raw_u in re.findall(r'https://(?:i\.redd\.it|preview\.redd\.it)/[^\s"\'<>\\]+', body):
+            u = html.unescape(raw_u)
+            if u not in gallery_urls and not any(skip in u.lower() for skip in ('avatar', 'icon', 'badge')):
+                gallery_urls.append(u)
+
+        if vid_url:
+            via = 'reddit_video' if 'v.redd.it/' in vid_url else 'direct'
+            return {
+                'ok': True,
+                'platform': 'reddit',
+                'platform_name': 'Reddit',
+                'title': title,
+                'uploader': subreddit,
+                'duration': '',
+                'thumbnail': img_url or (gallery_urls[0] if gallery_urls else ''),
+                'stream_url': vid_url,
+                'url': resolved,
+                'is_multi': False,
+                'items': [{
+                    'id': 'rd_vid_1',
+                    'index': 1,
+                    'type': 'video',
+                    'title': title,
+                    'meta': 'MP4',
+                    'thumb': img_url or '',
+                    'url': vid_url,
+                    'ext': 'mp4',
+                    'download_via': via,
+                    'referer': resolved,
+                }],
+                'summary': f'{subreddit} • Video (MP4)',
+            }
+
+        chosen_imgs = [img_url] if img_url and not img_url.endswith('.ico') else gallery_urls[:12]
+        if chosen_imgs:
+            items = []
+            for idx, u in enumerate(chosen_imgs, start=1):
+                ext_m = re.search(r'\.(jpg|jpeg|png|webp|gif)', u, re.IGNORECASE)
+                ext = ext_m.group(1).lower() if ext_m else 'jpg'
+                items.append({
+                    'id': f'rd_{idx}',
+                    'index': idx,
+                    'type': 'photo',
+                    'title': f'{idx:02d} • Foto',
+                    'meta': ext.upper(),
+                    'thumb': u,
+                    'url': u,
+                    'ext': ext,
+                    'download_via': 'direct',
+                    'referer': resolved,
+                })
+            return {
+                'ok': True,
+                'platform': 'reddit',
+                'platform_name': 'Reddit',
+                'title': title,
+                'uploader': subreddit,
+                'duration': '',
+                'thumbnail': items[0]['thumb'],
+                'stream_url': '',
+                'url': resolved,
+                'is_multi': len(items) > 1,
+                'items': items,
+                'summary': f'{subreddit} • {len(items)} öğeli {"galeri" if len(items) > 1 else "görsel"}',
+            }
+    return None
+
+
 def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
-    """Inspect a Reddit post/gallery/video using Reddit's JSON endpoint."""
+    """Inspect a Reddit post/gallery/video using JSON endpoint with rxddit/vxreddit 403-bypass fallback."""
     resolved = url
     if '/s/' in url or 'redd.it/' in url.lower():
-        resolved = resolve_redirect(url)
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': UA_REDDIT})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                resolved = resp.geturl() or url
+        except Exception:
+            resolved = resolve_redirect(url)
 
     parsed = urllib.parse.urlparse(resolved)
     path = parsed.path.rstrip('/')
     if not path:
         return None
 
-    json_url = f'https://www.reddit.com{path}.json?raw_json=1'
-    try:
-        raw = _http_get_text(json_url, headers={'Accept': 'application/json'})
-        data = json.loads(raw)
-    except Exception:
-        return None
+    data = None
+    for host in ('https://www.reddit.com', 'https://old.reddit.com'):
+        json_url = f'{host}{path}.json?raw_json=1'
+        try:
+            raw = _http_get_text(json_url, headers={'User-Agent': UA_REDDIT, 'Accept': 'application/json'})
+            data = json.loads(raw)
+            break
+        except Exception:
+            continue
+    if data is None:
+        return _probe_reddit_via_proxy(path, resolved)
 
     post = None
     if isinstance(data, list) and data:
@@ -296,9 +425,10 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
                 'url': media_url,
                 'ext': ext,
                 'download_via': 'direct',
+                'referer': resolved,
             })
 
-    # 2. Reddit Video (DASH audio+video mux via yt-dlp)
+    # 2. Reddit Video (direct v.redd.it video + audio mux, zero cookies needed!)
     sec_media = source_post.get('secure_media') or source_post.get('media') or {}
     rvid = sec_media.get('reddit_video') if isinstance(sec_media, dict) else None
     if not items and isinstance(rvid, dict):
@@ -308,6 +438,20 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
         prev_imgs = (source_post.get('preview') or {}).get('images') or []
         if prev_imgs:
             thumb = html.unescape((prev_imgs[0].get('source') or {}).get('url', ''))
+        v_items = []
+        if fallback_stream:
+            v_items.append({
+                'id': 'rd_vid_1',
+                'index': 1,
+                'type': 'video',
+                'title': title,
+                'meta': dur or 'MP4',
+                'thumb': thumb,
+                'url': fallback_stream,
+                'ext': 'mp4',
+                'download_via': 'reddit_video',
+                'referer': resolved,
+            })
         return {
             'ok': True,
             'platform': 'reddit',
@@ -319,11 +463,11 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
             'stream_url': fallback_stream,
             'url': resolved,
             'is_multi': False,
-            'items': [],
+            'items': v_items,
             'summary': f'{subreddit} • Sesli Video ({dur or "MP4"})',
         }
 
-    # 3. Single direct image
+    # 3. Single direct image (or Reddit preview image)
     post_url = html.unescape(str(source_post.get('url_overridden_by_dest') or source_post.get('url') or ''))
     if not items and re.search(r'\.(jpg|jpeg|png|webp|gif)(\?|$)', post_url, re.IGNORECASE):
         ext_m = re.search(r'\.(jpg|jpeg|png|webp|gif)', post_url, re.IGNORECASE)
@@ -338,7 +482,25 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
             'url': post_url,
             'ext': ext,
             'download_via': 'direct',
+            'referer': resolved,
         })
+    elif not items:
+        prev_imgs = (source_post.get('preview') or {}).get('images') or []
+        if prev_imgs:
+            src_u = html.unescape((prev_imgs[0].get('source') or {}).get('url', ''))
+            if src_u:
+                items.append({
+                    'id': 'rd_1',
+                    'index': 1,
+                    'type': 'photo',
+                    'title': '01 • Orijinal Foto',
+                    'meta': 'JPG',
+                    'thumb': src_u,
+                    'url': src_u,
+                    'ext': 'jpg',
+                    'download_via': 'direct',
+                    'referer': resolved,
+                })
 
     if items:
         return {
@@ -369,7 +531,7 @@ def probe_instagram(url: str) -> Optional[Dict[str, Any]]:
     try:
         body = _http_get_text(embed_url)
     except Exception:
-        return None
+        body = ''
 
     media = None
     data = _decode_json_after_key(body, r'"gql_data"\s*:')
@@ -412,12 +574,88 @@ def probe_instagram(url: str) -> Optional[Dict[str, Any]]:
                 'url': media_url,
                 'ext': 'mp4' if is_vid else 'jpg',
                 'download_via': 'direct',
+                'referer': f'https://www.instagram.com/p/{code}/',
             })
+
+    # HTML fallback when Instagram omits gql_data on photo-only posts (attribute-order agnostic)
+    if not items and body:
+        pic_url = ''
+        for tag in re.findall(r'<img\b[^>]+>', body, re.IGNORECASE):
+            if 'EmbeddedMediaImage' in tag or 'cdninstagram' in tag or 'fbcdn' in tag:
+                if 'profile_pic' in tag.lower() or 's150x150' in tag.lower():
+                    continue
+                sm = re.search(r'\bsrc=["\']([^"\']+)["\']', tag, re.IGNORECASE)
+                if sm:
+                    pic_url = html.unescape(sm.group(1))
+                    break
+        if pic_url:
+            u_m = re.search(r'class="UsernameText"[^>]*>([^<]+)<', body)
+            if u_m:
+                owner = u_m.group(1).strip()
+            items.append({
+                'id': 'ig_1', 'index': 1, 'type': 'photo', 'title': '01 • Foto', 'meta': 'JPG',
+                'thumb': pic_url, 'url': pic_url, 'ext': 'jpg', 'download_via': 'direct',
+                'referer': f'https://www.instagram.com/p/{code}/',
+            })
+
+    # Embed proxy fallback (eeinstagram / kkinstagram / ddinstagram) with Discordbot UA
+    if not items:
+        for host in ('https://www.eeinstagram.com', 'https://www.kkinstagram.com', 'https://www.ddinstagram.com'):
+            try:
+                p_body = _http_get_text(f'{host}/p/{code}/', headers={'User-Agent': UA_EMBED_BOT, 'Accept': 'text/html'}, timeout=10)
+                og_title = _extract_meta(p_body, 'og:title') or _extract_meta(p_body, 'twitter:title')
+                og_vid = _extract_meta(p_body, 'og:video:secure_url') or _extract_meta(p_body, 'og:video')
+                og_img = _extract_meta(p_body, 'og:image') or _extract_meta(p_body, 'twitter:image')
+                if og_vid and og_vid.startswith('/'):
+                    og_vid = urllib.parse.urljoin(host, og_vid)
+                if og_img and og_img.startswith('/'):
+                    og_img = urllib.parse.urljoin(host, og_img)
+                if og_title and not caption:
+                    caption = og_title
+                if og_vid:
+                    items.append({
+                        'id': 'ig_1', 'index': 1, 'type': 'video', 'title': '01 • Video', 'meta': 'MP4',
+                        'thumb': og_img or og_vid, 'url': og_vid, 'ext': 'mp4', 'download_via': 'direct',
+                        'referer': f'https://www.instagram.com/p/{code}/',
+                    })
+                    break
+                if og_img and not og_img.endswith('.ico'):
+                    items.append({
+                        'id': 'ig_1', 'index': 1, 'type': 'photo', 'title': '01 • Foto', 'meta': 'JPG',
+                        'thumb': og_img, 'url': og_img, 'ext': 'jpg', 'download_via': 'direct',
+                        'referer': f'https://www.instagram.com/p/{code}/',
+                    })
+                    break
+            except Exception:
+                continue
+
+    # Direct Instagram /media/?size=l image fallback (returns full-res JPEG directly)
+    if not items:
+        media_img = f'https://www.instagram.com/p/{code}/media/?size=l'
+        try:
+            req_m = urllib.request.Request(media_img, headers={'User-Agent': UA_DESKTOP})
+            with urllib.request.urlopen(req_m, timeout=10) as resp_m:
+                ctype = (resp_m.headers.get('Content-Type') or '').lower()
+                final_u = resp_m.geturl() or media_img
+                if 'image/' in ctype:
+                    items.append({
+                        'id': 'ig_1', 'index': 1, 'type': 'photo', 'title': '01 • Foto', 'meta': 'JPG',
+                        'thumb': final_u, 'url': final_u, 'ext': 'jpg', 'download_via': 'direct',
+                        'referer': f'https://www.instagram.com/p/{code}/',
+                    })
+        except Exception:
+            pass
 
     if not items:
         return None
 
-    title_line = caption.splitlines()[0][:80] if caption else f'Instagram @{owner}'
+    # For /reel/ or /tv/ URLs, never return only a cover photo — let yt-dlp extract the actual HD video!
+    is_reel_url = bool(re.search(r'/(?:reel|reels|tv)/', str(url or ''), re.IGNORECASE))
+    if is_reel_url and not any(it.get('type') == 'video' for it in items):
+        return None
+
+    clean_cap = '' if any(g in caption.lower() for g in ('fix instagram', 'eeinstagram', 'ddinstagram', 'kkinstagram')) else caption
+    title_line = clean_cap.splitlines()[0][:80] if clean_cap else f'Instagram @{owner}'
     first_vid = next((it['url'] for it in items if it['type'] == 'video'), '')
     return {
         'ok': True,
@@ -581,7 +819,7 @@ def friendly_error(err: Any) -> str:
     if 'connectionreseterror' in low or 'connection aborted' in low or 'timed out' in low:
         return 'Site bağlantıyı reddetti veya zaman aşımına uğradı.'
     if 'private' in low or 'login required' in low or 'cookies' in low:
-        return 'Bu içerik giriş/çerez gerektiriyor. Gelişmiş menüden tarayıcı çerezi seçebilirsin.'
+        return 'Bu içerik gizli hesap, yaş sınırı veya giriş gerektiriyor.'
     return raw
 
 
@@ -666,6 +904,129 @@ def probe_webpage_images(url: str, max_items: int = 80) -> Optional[Dict[str, An
     }
 
 
+def probe_twitter(url: str) -> Optional[Dict[str, Any]]:
+    """Inspect X / Twitter photos, carousels, videos and GIFs via FxTwitter public API (no login needed)."""
+    m = re.search(r'https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/([A-Za-z0-9_]+)/status/(\d+)', url, re.IGNORECASE)
+    if not m:
+        return None
+    user, tid = m.group(1), m.group(2)
+    try:
+        raw = _http_get_text(
+            f'https://api.fxtwitter.com/{user}/status/{tid}',
+            headers={'User-Agent': UA_DESKTOP, 'Accept': 'application/json'},
+            timeout=10,
+        )
+        data = json.loads(raw)
+    except Exception:
+        return None
+
+    tw = data.get('tweet') if isinstance(data, dict) else None
+    if not isinstance(tw, dict):
+        return None
+
+    media = tw.get('media') or {}
+    photos = media.get('photos') or []
+    videos = media.get('videos') or []
+    items: List[Dict[str, Any]] = []
+
+    for idx, p in enumerate(photos, start=1):
+        u = str(p.get('url') or '').strip()
+        if not u:
+            continue
+        ext = 'png' if '.png' in u.lower() else 'jpg'
+        items.append({
+            'id': f'x_p_{idx}', 'index': idx, 'type': 'photo',
+            'title': f'{idx:02d} • X Foto', 'meta': ext.upper(),
+            'thumb': u, 'url': u, 'ext': ext, 'download_via': 'direct', 'referer': url,
+        })
+
+    for idx, v in enumerate(videos, start=len(items) + 1):
+        u = str(v.get('url') or '').strip()
+        if not u:
+            continue
+        vtype = str(v.get('type') or 'video').lower()
+        items.append({
+            'id': f'x_v_{idx}', 'index': idx, 'type': 'video',
+            'title': f'{idx:02d} • X {"GIF" if vtype == "gif" else "Video"}',
+            'meta': 'GIF/MP4' if vtype == 'gif' else 'MP4',
+            'thumb': str(v.get('thumbnail_url') or ''),
+            'url': u, 'ext': 'mp4', 'download_via': 'direct', 'referer': url,
+        })
+
+    if not items:
+        return None
+
+    author = (tw.get('author') or {}).get('screen_name') or user
+    text = str(tw.get('text') or '').strip().splitlines()[0][:80] if tw.get('text') else f'X @{author}'
+    first_vid = next((it['url'] for it in items if it['type'] == 'video'), '')
+    return {
+        'ok': True,
+        'platform': 'twitter',
+        'platform_name': 'X / Twitter',
+        'title': text,
+        'uploader': f'@{author}',
+        'duration': '',
+        'thumbnail': items[0]['thumb'] or items[0]['url'],
+        'stream_url': first_vid,
+        'url': url,
+        'is_multi': len(items) > 1,
+        'items': items,
+        'summary': f'@{author} • {len(items)} öğe',
+    }
+
+
+def probe_tiktok_slideshow(url: str) -> Optional[Dict[str, Any]]:
+    """Inspect TikTok photo slideshows (and no-watermark fallback) via public TikWM JSON."""
+    try:
+        q = urllib.parse.urlencode({'url': url})
+        raw = _http_get_text(
+            f'https://www.tikwm.com/api/?{q}',
+            headers={'User-Agent': UA_DESKTOP, 'Accept': 'application/json'},
+            timeout=10,
+        )
+        data = json.loads(raw)
+    except Exception:
+        return None
+
+    d = data.get('data') if isinstance(data, dict) else None
+    if not isinstance(d, dict):
+        return None
+
+    images = d.get('images') or []
+    if not images:
+        return None
+
+    author = (d.get('author') or {}).get('unique_id') or 'tiktok'
+    title = str(d.get('title') or f'TikTok @{author}').strip()[:80]
+    items: List[Dict[str, Any]] = []
+    for idx, img_u in enumerate(images, start=1):
+        u = str(img_u or '').strip()
+        if not u:
+            continue
+        items.append({
+            'id': f'tt_{idx}', 'index': idx, 'type': 'photo',
+            'title': f'{idx:02d} • Slayt Foto', 'meta': 'JPG',
+            'thumb': u, 'url': u, 'ext': 'jpg', 'download_via': 'direct', 'referer': url,
+        })
+    if not items:
+        return None
+
+    return {
+        'ok': True,
+        'platform': 'tiktok',
+        'platform_name': 'TikTok',
+        'title': title,
+        'uploader': f'@{author}',
+        'duration': '',
+        'thumbnail': items[0]['thumb'],
+        'stream_url': '',
+        'url': url,
+        'is_multi': len(items) > 1,
+        'items': items,
+        'summary': f'@{author} • {len(items)} fotoğraflı slayt',
+    }
+
+
 def probe_media(
     url: str,
     cookies_browser: str = '',
@@ -686,9 +1047,18 @@ def probe_media(
         if res:
             return res
 
+    if key == 'twitter':
+        res = probe_twitter(clean_url)
+        if res:
+            return res
+
     try:
         return probe_ytdlp(clean_url, key, cookies_browser=cookies_browser, ffmpeg_location=ffmpeg_location)
     except Exception as exc:
+        if key == 'tiktok':
+            tt_res = probe_tiktok_slideshow(clean_url)
+            if tt_res:
+                return tt_res
         # Fallback: scan webpage for high-res images (manga chapters, blogs, galleries)
         img_res = probe_webpage_images(clean_url)
         if img_res:
