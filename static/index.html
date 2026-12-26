@@ -159,6 +159,11 @@
       border-radius: 18px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.55);
     }
     .player-bar audio { width: 100%; height: 32px; margin-top: 6px; }
+    .dl-prog-wrap { margin-top: 10px; }
+    .dl-prog-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; font-weight: 700; }
+    .dl-prog-track { width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .dl-prog-bar { width: 42%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent2)); animation: mdconSlide 1.3s ease-in-out infinite; }
+    @keyframes mdconSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
     .toast {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 12px) + 20px);
       transform: translateX(-50%); z-index: 30;
@@ -174,6 +179,9 @@
   <canvas id="fxCanvas"></canvas>
 
   <div class="app">
+    <div id="inAppTip" class="card ios-tip hidden" style="border-color:rgba(249,115,22,0.75);background:rgba(249,115,22,0.18);">
+      <span><strong>Önemli:</strong> Instagram/uygulama içi tarayıcı dosya indirmeyi engeller. Sağ üstteki <strong>•••</strong> menüsünden <strong>Harici Tarayıcıda / Safari'de Aç</strong> de!</span>
+    </div>
     <div id="iosTip" class="card ios-tip hidden">
       <span><strong>iPhone İpucu:</strong> Uygulama gibi kullanmak için Safari'de alttaki <strong>Paylaş → Ana Ekrana Ekle</strong>'ye dokun.</span>
       <button type="button" class="sm-pill" onclick="document.getElementById('iosTip').classList.add('hidden')">Tamam</button>
@@ -237,6 +245,13 @@
         <div class="row">
           <button type="button" id="btnDownload" class="btn primary">İndir</button>
         </div>
+        <div id="dlProgressWrap" class="dl-prog-wrap hidden">
+          <div class="dl-prog-head">
+            <span id="dlProgressText">Hazırlanıyor...</span>
+            <span id="dlProgressPct">•••</span>
+          </div>
+          <div class="dl-prog-track"><div class="dl-prog-bar"></div></div>
+        </div>
       </div>
 
       <div class="card">
@@ -291,8 +306,10 @@
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isInApp = /Instagram|FBAN|FBAV|TikTok|WhatsApp|Snapchat|Line/i.test(navigator.userAgent);
     const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-    if (isIOS && !isStandalone) document.getElementById('iosTip').classList.remove('hidden');
+    if (isInApp) document.getElementById('inAppTip').classList.remove('hidden');
+    else if (isIOS && !isStandalone) document.getElementById('iosTip').classList.remove('hidden');
 
     const THEMES = [
       { id: 'auto', name: 'Oto Palet', bg: '#070D12', surface: 'rgba(14,24,33,0.84)', accent: '#06B6D4', accent2: '#22D3EE' },
@@ -301,7 +318,7 @@
       { id: 'chrono-steampunk', name: 'Amber Dust', bg: '#0D0905', surface: 'rgba(22,16,8,0.85)', accent: '#E09F3E', accent2: '#B86B35' },
       { id: 'digital-matrix', name: 'Digital Matrix', bg: '#020703', surface: 'rgba(4,14,6,0.86)', accent: '#00E676', accent2: '#00A152' },
       { id: 'sakura-zen', name: 'Sakura Zen', bg: '#080612', surface: 'rgba(16,14,28,0.85)', accent: '#F472B6', accent2: '#EC4899' },
-      { id: 'arctic-blizzard', name: 'Winter Frost', bg: '#050C18', surface: 'rgba(13,30,54,0.85)', accent: '#38BDF8', accent2: '#BAE6FD' },
+      { id: 'arctic-blizzard', name: 'Winter Frost', bg: '#050C18', surface: 'rgba(13,30,54,0.85)', accent: '#0284C7', accent2: '#38BDF8' },
       { id: 'obsidian-gold', name: 'Obsidian Gold', bg: '#09090B', surface: 'rgba(18,18,22,0.88)', accent: '#D4AF37', accent2: '#DFBE6F' },
       { id: 'midnight-espresso', name: 'Midnight Espresso', bg: '#0D0806', surface: 'rgba(23,16,12,0.88)', accent: '#C87D55', accent2: '#E0A96D' },
       { id: 'velvet-bordeaux', name: 'Velvet Bordeaux', bg: '#11060B', surface: 'rgba(27,11,18,0.88)', accent: '#BE4B6E', accent2: '#D8A48F' },
@@ -438,6 +455,9 @@
       const url = document.getElementById('urlInput').value.trim();
       if (!url) return showToast('Önce bağlantı yapıştır');
       document.getElementById('subText').textContent = 'Analiz ediliyor...';
+      const wakeTimer = setTimeout(() => {
+        document.getElementById('subText').textContent = 'Sunucu uyanıyor, birkaç saniye...';
+      }, 2500);
       try {
         const r = await fetch('/api/probe', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -460,6 +480,8 @@
       } catch (_) {
         showToast('Bağlantı hatası');
         document.getElementById('subText').textContent = 'Paylaş veya bağlantı yapıştır';
+      } finally {
+        clearTimeout(wakeTimer);
       }
     }
     document.getElementById('btnProbe').onclick = runProbe;
@@ -467,8 +489,17 @@
     async function startDownload(url, mode, customFilename = '') {
       if (!url) return showToast('Önce bağlantı yapıştır');
       const btn = document.getElementById('btnDownload');
+      const pWrap = document.getElementById('dlProgressWrap');
+      const pText = document.getElementById('dlProgressText');
+      const pPct = document.getElementById('dlProgressPct');
       btn.disabled = true;
       btn.textContent = 'Hazırlanıyor...';
+      pWrap.classList.remove('hidden');
+      pText.textContent = 'Medya hazırlanıyor...';
+      pPct.textContent = '•••';
+      const wakeTimer = setTimeout(() => {
+        pText.textContent = 'Sunucu uyanıyor / dönüştürülüyor...';
+      }, 3000);
       showToast('Sunucuda hazırlanıyor, birkaç saniye bekle...');
       try {
         const r = await fetch('/api/download', {
@@ -481,6 +512,8 @@
         });
         const d = await r.json();
         if (d.ok && d.download_url) {
+          pText.textContent = 'İndirme başlıyor ✓';
+          pPct.textContent = '100%';
           state.history.unshift({
             title: d.title || d.filename,
             url, mode, platform_name: d.platform_name || 'Mdcon',
@@ -501,8 +534,10 @@
       } catch (_) {
         showToast('İndirme sırasında hata oluştu');
       } finally {
+        clearTimeout(wakeTimer);
         btn.disabled = false;
         btn.textContent = 'İndir';
+        setTimeout(() => pWrap.classList.add('hidden'), 1800);
       }
     }
 
@@ -650,6 +685,32 @@
     }
     applyPalette();
     frame();
+
+    // iPhone Shortcuts / Direct ?url= Auto-Capture
+    (function handleIncomingQueryUrl() {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const shared = (sp.get('url') || sp.get('u') || sp.get('link') || '').trim();
+        if (shared && /^https?:\/\//i.test(shared)) {
+          document.getElementById('urlInput').value = shared;
+          const dlTab = document.querySelector('[data-tab="download"]');
+          if (dlTab) dlTab.click();
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setTimeout(() => runProbe(), 250);
+        }
+      } catch (_) {}
+    })();
+
+    // Silent Render wake-up ping on load
+    (function warmUpServer() {
+      const sub = document.getElementById('subText');
+      let done = false;
+      const t = setTimeout(() => { if (!done && sub.textContent === 'Paylaş veya bağlantı yapıştır') sub.textContent = 'Sunucu uyanıyor...'; }, 2200);
+      fetch('/api/health').then(() => {
+        done = true; clearTimeout(t);
+        if (sub.textContent === 'Sunucu uyanıyor...') sub.textContent = 'Hazır • Bağlantı yapıştır';
+      }).catch(() => { done = true; clearTimeout(t); });
+    })();
   </script>
 </body>
 </html>
