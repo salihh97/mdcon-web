@@ -3,6 +3,7 @@
 
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -52,6 +53,46 @@ def _cleanup_expired_jobs():
                 _file_tokens.pop(tok, None)
     for d in expired_dirs:
         shutil.rmtree(d, ignore_errors=True)
+
+
+def _ensure_ios_compatible_mp4(src: Path) -> Path:
+    """Guarantee H.264 (yuv420p) + AAC + faststart MP4 so iPhone Files/Photos never play audio-only."""
+    if src.suffix.lower() not in ('.mp4', '.mkv', '.webm', '.mov'):
+        return src
+    try:
+        probe = subprocess.run(
+            [
+                'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                '-show_entries', 'stream=codec_name,pix_fmt',
+                '-of', 'csv=p=0', str(src),
+            ],
+            capture_output=True, text=True, timeout=10,
+        )
+        info = (probe.stdout or '').strip().lower()
+        parts = [p.strip() for p in info.split(',') if p.strip()]
+        vcodec = parts[0] if parts else ''
+        pix_fmt = parts[1] if len(parts) > 1 else ''
+        if src.suffix.lower() == '.mp4' and vcodec == 'h264' and pix_fmt == 'yuv420p':
+            return src
+        out_mp4 = src.with_name(f'{src.stem}_ios.mp4')
+        conv = subprocess.run(
+            [
+                'ffmpeg', '-y', '-i', str(src),
+                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '23',
+                '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+                str(out_mp4),
+            ],
+            capture_output=True, text=True, timeout=180,
+        )
+        if conv.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 1024:
+            try:
+                src.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return out_mp4
+    except Exception:
+        pass
+    return src
 
 
 def _is_yt(url: str) -> bool:
@@ -241,13 +282,13 @@ def api_download(req: DownloadReq):
         postprocessors.append({'key': 'FFmpegMetadata'})
         postprocessors.append({'key': 'EmbedThumbnail'})
     elif mode == 'mute_video':
-        opts['format'] = 'bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[ext=mp4]/best'
+        opts['format'] = 'bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[ext=mp4]/best'
         opts['postprocessor_args'] = {'ffmpeg': ['-an']}
     elif mode == 'video_720':
-        opts['format'] = 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]/best'
+        opts['format'] = 'bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]/best'
         opts['merge_output_format'] = 'mp4'
     else:
-        opts['format'] = 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[ext=mp4]/best'
+        opts['format'] = 'bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[ext=mp4]/best'
         opts['merge_output_format'] = 'mp4'
 
     if postprocessors:
@@ -292,6 +333,9 @@ def api_download(req: DownloadReq):
         if final_file is None or not final_file.is_file():
             shutil.rmtree(job_dir, ignore_errors=True)
             return JSONResponse({'ok': False, 'error': 'Dosya oluşturulamadı.'})
+
+        if mode not in ('mp3_320', 'm4a'):
+            final_file = _ensure_ios_compatible_mp4(final_file)
 
         raw_title = (info.get('title') if isinstance(info, dict) else '') or final_file.stem
         raw_up = (info.get('uploader') or info.get('channel') or '') if isinstance(info, dict) else ''
