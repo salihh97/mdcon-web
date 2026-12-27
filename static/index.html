@@ -699,6 +699,87 @@
       }
     }
 
+    let _cachedShare = { url: '', file: null, loading: false, failed: false };
+
+    function _guessMediaMime(filename, fallbackType) {
+      const low = String(filename || '').toLowerCase();
+      if (low.endsWith('.mp4') || low.endsWith('.m4v')) return 'video/mp4';
+      if (low.endsWith('.mov')) return 'video/quicktime';
+      if (low.endsWith('.jpg') || low.endsWith('.jpeg')) return 'image/jpeg';
+      if (low.endsWith('.png')) return 'image/png';
+      if (low.endsWith('.webp')) return 'image/webp';
+      if (low.endsWith('.gif')) return 'image/gif';
+      return fallbackType || 'application/octet-stream';
+    }
+
+    function _isGalleryMedia(filename, isAudio) {
+      if (isAudio) return false;
+      const low = String(filename || '').toLowerCase();
+      return /\.(mp4|m4v|mov|jpg|jpeg|png|webp|gif)$/.test(low);
+    }
+
+    async function _prefetchForGallery(url, filename, btnEl) {
+      _cachedShare = { url, file: null, loading: true, failed: false };
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳ Galeri için hazırlanıyor...';
+      }
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('fetch_failed');
+        const clen = Number(res.headers.get('content-length') || 0);
+        if (clen > 55 * 1024 * 1024) throw new Error('too_large');
+        const blob = await res.blob();
+        if (blob.size > 55 * 1024 * 1024) throw new Error('too_large');
+        const mime = _guessMediaMime(filename, blob.type);
+        const safeName = (filename || 'mdcon_media.mp4').replace(/[\\/:*?"<>|]+/g, '_');
+        const file = new File([blob], safeName, { type: mime });
+        if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+          throw new Error('unsupported');
+        }
+        _cachedShare = { url, file, loading: false, failed: false };
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = '📲 Galeriye Kaydet';
+        }
+      } catch (_) {
+        _cachedShare = { url, file: null, loading: false, failed: true };
+        if (btnEl) btnEl.style.display = 'none';
+      }
+    }
+
+    async function shareToGallery(url, filename, btnEl, origLabel = '📲 Galeriye Kaydet') {
+      if (_cachedShare.url === url && _cachedShare.file) {
+        try {
+          await navigator.share({ files: [_cachedShare.file] });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Hazırlanıyor...'; }
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('fetch_failed');
+        const blob = await res.blob();
+        const mime = _guessMediaMime(filename, blob.type);
+        const safeName = (filename || 'mdcon_media.mp4').replace(/[\\/:*?"<>|]+/g, '_');
+        const file = new File([blob], safeName, { type: mime });
+        _cachedShare = { url, file, loading: false, failed: false };
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+        await navigator.share({ files: [file] });
+      } catch (err) {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+        if (err && err.name === 'AbortError') return;
+        if (err && err.name === 'NotAllowedError' && _cachedShare.file) {
+          showToast('Hazır! Şimdi tekrar dokun ✓');
+        } else {
+          triggerBrowserDownload(url, filename);
+          showToast('Dosyalara indiriliyor ✓');
+        }
+      }
+    }
+
     function triggerBrowserDownload(href, filename) {
       const a = document.createElement('a');
       a.href = href;
@@ -713,18 +794,25 @@
       const grid = document.getElementById('pickerGrid');
       document.getElementById('pickerCount').textContent = `${(d.items || []).length} öğe`;
       grid.innerHTML = '';
+      const useGalleryShare = isIOS && typeof navigator.share === 'function';
       (d.items || []).forEach(it => {
         const card = document.createElement('div');
         card.className = 'picker-item';
+        const btnLabel = useGalleryShare ? 'Galeriye' : 'İndir';
         card.innerHTML = `
           <img src="${it.thumb || '/static/icon.png'}" alt="" />
           <div class="picker-item-foot">
             <span>#${it.index} ${it.type === 'video' ? 'Video' : 'Foto'}</span>
-            <button type="button" class="sm-pill accent">İndir</button>
+            <button type="button" class="sm-pill accent">${btnLabel}</button>
           </div>`;
-        card.querySelector('button').onclick = () => {
-          triggerBrowserDownload(it.download_url, it.filename);
-          showToast(`#${it.index} indiriliyor ✓`);
+        const b = card.querySelector('button');
+        b.onclick = () => {
+          if (useGalleryShare) {
+            shareToGallery(it.download_url, it.filename, b, btnLabel);
+          } else {
+            triggerBrowserDownload(it.download_url, it.filename);
+            showToast(`#${it.index} indiriliyor ✓`);
+          }
         };
         grid.appendChild(card);
       });
@@ -795,7 +883,8 @@
           showToast(`${d.items.length} öğe hazır — aşağıdan indir ✓`);
         } else if (d.ok && d.download_url) {
           pBar.classList.remove('indet'); pBar.style.width = '100%'; pPct.textContent = '100%';
-          pText.textContent = 'İndirme başladı ✓';
+          const useIOSGallery = isIOS && typeof navigator.share === 'function' && _isGalleryMedia(d.filename, d.is_audio);
+          pText.textContent = useIOSGallery ? 'Hazır ✓' : 'İndirme başladı ✓';
           state.history.unshift({
             title: d.title || d.filename,
             url, mode, platform_name: d.platform_name || 'Mdcon',
@@ -803,13 +892,27 @@
           });
           state.history = state.history.slice(0, 40);
           localStorage.setItem('mdcon_web_hist', JSON.stringify(state.history));
-          showToast('İndirme başladı ✓');
-          triggerBrowserDownload(d.download_url, d.filename);
-          const saveBtn = `<div style="margin-top:8px;"><a href="${d.download_url}" download="${d.filename || ''}" class="sm-pill accent" style="display:inline-block;text-decoration:none;">📥 Dosyayı Kaydet / Tekrar İndir</a></div>`;
-          guide.innerHTML = (isIOS
-            ? '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokun; iPhone\'da <strong>Dosyalar → İndirilenler</strong>\'e kaydolur (Galeri için <strong>Paylaş → Videoyu Kaydet</strong>).'
-            : '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokunabilirsin.') + saveBtn;
-          guide.classList.remove('hidden');
+          if (useIOSGallery) {
+            showToast('Hazır — Galeriye Kaydet\'e dokun ✓');
+            guide.innerHTML = `
+              <div><strong>✓ Dosya hazır!</strong> <strong>Galeriye Kaydet</strong>'e dokunup açılan menüden <strong>Videoyu / Görüntüyü Kaydet</strong>'i seçersen direkt Fotoğraflar'a düşer.</div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                <button type="button" id="btnSaveGallery" class="sm-pill accent" style="padding:9px 14px;font-size:13px;">⏳ Galeri için hazırlanıyor...</button>
+                <a href="${d.download_url}" download="${d.filename || ''}" class="sm-pill" style="display:inline-flex;align-items:center;text-decoration:none;padding:9px 12px;font-size:12.5px;">📥 Dosyalara İndir</a>
+              </div>`;
+            guide.classList.remove('hidden');
+            const gBtn = document.getElementById('btnSaveGallery');
+            gBtn.onclick = () => shareToGallery(d.download_url, d.filename, gBtn);
+            _prefetchForGallery(d.download_url, d.filename, gBtn);
+          } else {
+            showToast('İndirme başladı ✓');
+            triggerBrowserDownload(d.download_url, d.filename);
+            const saveBtn = `<div style="margin-top:8px;"><a href="${d.download_url}" download="${d.filename || ''}" class="sm-pill accent" style="display:inline-block;text-decoration:none;">📥 Dosyayı Kaydet / Tekrar İndir</a></div>`;
+            guide.innerHTML = (isIOS
+              ? '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokun; iPhone\'da <strong>Dosyalar → İndirilenler</strong>\'e kaydolur.'
+              : '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokunabilirsin.') + saveBtn;
+            guide.classList.remove('hidden');
+          }
         } else {
           showToast(d.error || 'İndirme başarısız');
         }
