@@ -2,12 +2,15 @@
 """Mdcon Adapters v1.0 - Universal Platform Router, Media Probe & Multi-Source Search."""
 
 import html
+import http.cookiejar
 import json
+import os
 import re
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import yt_dlp
 
@@ -212,11 +215,44 @@ def _decode_json_after_key(text: str, key_pattern: str) -> Optional[Any]:
     return None
 
 
+_COOKIE_FILE: Optional[str] = None
+_COOKIE_SAFE_HOSTS = ('instagram.com', 'reddit.com', 'youtube.com', 'youtu.be')
+
+
+def set_cookie_file(path: Optional[str]) -> None:
+    global _COOKIE_FILE
+    _COOKIE_FILE = str(path) if path and os.path.isfile(str(path)) else None
+
+
 def _http_get_text(url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 12) -> str:
     hdrs = {'User-Agent': UA_DESKTOP, 'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7'}
     if headers:
         hdrs.update(headers)
+    host = (urllib.parse.urlparse(url).hostname or '').lower()
+    is_reddit = host == 'reddit.com' or host.endswith('.reddit.com')
+    if is_reddit:
+        existing_ck = hdrs.get('Cookie', '')
+        if 'over18=' not in existing_ck:
+            hdrs['Cookie'] = (existing_ck + '; over18=1').lstrip('; ')
     req = urllib.request.Request(url, headers=hdrs)
+    use_cookies = bool(_COOKIE_FILE and os.path.isfile(_COOKIE_FILE) and any(host == h or host.endswith('.' + h) for h in _COOKIE_SAFE_HOSTS))
+    if use_cookies:
+        try:
+            jar = http.cookiejar.MozillaCookieJar()
+            jar.load(_COOKIE_FILE, ignore_discard=True, ignore_expires=True)
+            if is_reddit:
+                ck_parts = [f'{c.name}={c.value}' for c in jar if 'reddit.com' in (c.domain or '')]
+                if not any(p.startswith('over18=') for p in ck_parts):
+                    ck_parts.append('over18=1')
+                hdrs['Cookie'] = '; '.join(ck_parts)
+                req = urllib.request.Request(url, headers=hdrs)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return resp.read().decode('utf-8', errors='replace')
+            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+            with opener.open(req, timeout=timeout) as resp:
+                return resp.read().decode('utf-8', errors='replace')
+        except Exception:
+            pass
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode('utf-8', errors='replace')
 
@@ -225,16 +261,66 @@ UA_REDDIT = 'android:com.salih.mdcon:v4.0 (by /u/mdcon_app)'
 
 
 def _reddit_audio_candidates(fallback_url: str) -> List[str]:
-    """Derive direct v.redd.it DASH audio track URLs from fallback_url."""
+    """Derive direct v.redd.it CMAF/DASH audio track URLs from fallback_url."""
     if not fallback_url or 'v.redd.it/' not in fallback_url:
         return []
     base = fallback_url.split('?')[0].rsplit('/', 1)[0]
     return [
+        f'{base}/CMAF_AUDIO_128.mp4',
+        f'{base}/CMAF_AUDIO_64.mp4',
         f'{base}/DASH_AUDIO_128.mp4',
         f'{base}/DASH_AUDIO_64.mp4',
         f'{base}/DASH_audio.mp4',
         f'{base}/audio',
     ]
+
+
+def _probe_redgifs(url: str) -> Optional[Dict[str, str]]:
+    """Resolve any RedGifs watch/ifr/poster URL to its real HD MP4 stream via RedGifs v2 temporary auth API."""
+    s = str(url or '')
+    m = re.search(r'redgifs\.com/(?:watch|ifr)/([A-Za-z0-9]+)', s, re.IGNORECASE)
+    if not m:
+        m = re.search(r'(?:files|thumbs\d*|media)\.redgifs\.com/([A-Za-z0-9]+?)(?:-mobile|-poster|-large|-silent)?\.(?:jpg|jpeg|webp|png|mp4)', s, re.IGNORECASE)
+    if not m:
+        return None
+    slug = m.group(1).lower()
+    try:
+        tok_raw = _http_get_text('https://api.redgifs.com/v2/auth/temporary', headers={'User-Agent': UA_DESKTOP, 'Accept': 'application/json'}, timeout=10)
+        tok = (json.loads(tok_raw) or {}).get('token')
+        if not tok:
+            return None
+        gif_raw = _http_get_text(
+            f'https://api.redgifs.com/v2/gifs/{slug}',
+            headers={'User-Agent': UA_DESKTOP, 'Authorization': f'Bearer {tok}', 'Accept': 'application/json'},
+            timeout=10,
+        )
+        gif = (json.loads(gif_raw) or {}).get('gif') or {}
+        urls = gif.get('urls') or {}
+        mp4_u = str(urls.get('hd') or urls.get('sd') or '').strip()
+        th_u = str(urls.get('poster') or urls.get('thumbnail') or '').strip()
+        if mp4_u:
+            return {'url': mp4_u, 'thumb': th_u}
+    except Exception:
+        pass
+    # Fallback to user's EU Render server tunnel when local ISP resets redgifs.com (Errno 104 / WinError 10054)
+    if not os.environ.get('RENDER'):
+        try:
+            relay_base = 'https://' + 'mdcon-web.onrender.com'
+            payload = json.dumps({'url': 'https://' + f'www.redgifs.com/watch/{slug}'}).encode('utf-8')
+            req = urllib.request.Request(
+                relay_base + '/api/relay_redgifs',
+                data=payload,
+                headers={'User-Agent': UA_DESKTOP, 'Content-Type': 'application/json'},
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                rd = json.loads(resp.read().decode('utf-8', errors='replace'))
+            if isinstance(rd, dict) and rd.get('ok') and rd.get('download_url'):
+                dl_path = str(rd['download_url'])
+                full_u = dl_path if dl_path.startswith('http') else (relay_base + dl_path)
+                return {'url': full_u, 'thumb': str(rd.get('thumb') or '')}
+        except Exception:
+            pass
+    return None
 
 
 def _extract_meta(body: str, key: str) -> str:
@@ -247,12 +333,50 @@ def _extract_meta(body: str, key: str) -> str:
 UA_EMBED_BOT = 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)'
 
 
+def _resolve_redirect_location(url: str) -> str:
+    """Capture 301/302/307/308 Location header without following into a 403 destination (fixes Reddit /s/ mobile links)."""
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    current = url
+    for _ in range(3):
+        try:
+            req = urllib.request.Request(current, headers={'User-Agent': UA_DESKTOP})
+            opener.open(req, timeout=8)
+            break
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get('Location') if e.headers else None
+            if e.code in (301, 302, 303, 307, 308) and loc:
+                current = urllib.parse.urljoin(current, loc)
+                if '/comments/' in current:
+                    break
+                continue
+            break
+        except Exception:
+            break
+    return current
+
+
+def _safe_reddit_thumb(u: str) -> str:
+    """Route i.redd.it/preview.redd.it preview thumbnails via Cloudflare wsrv.nl so mobile preview tiles never stay blank."""
+    s = str(u or '').strip()
+    if not s:
+        return ''
+    low = s.lower()
+    if ('i.redd.it' in low or 'preview.redd.it' in low) and 'wsrv.nl' not in low:
+        return 'https://' + 'wsrv.nl/?url=' + urllib.parse.quote(s, safe='') + '&w=320&output=jpg'
+    return s
+
+
 def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]]:
     """Fallback via rxddit.com / vxreddit.com OpenGraph tags (using Discordbot UA so they serve embed HTML instead of redirecting to reddit.com)."""
-    for host in ('https://www.rxddit.com', 'https://vxreddit.com'):
+    req_path = path if '/s/' in path else f'{path}/'
+    for host in ('https://rxddit.com', 'https://www.rxddit.com', 'https://vxreddit.com'):
         try:
             body = _http_get_text(
-                f'{host}{path}/',
+                f'{host}{req_path}',
                 headers={'User-Agent': UA_EMBED_BOT, 'Accept': 'text/html'},
                 timeout=12,
             )
@@ -267,6 +391,10 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
             or _extract_meta(body, 'twitter:player:stream')
         )
         img_url = _extract_meta(body, 'og:image') or _extract_meta(body, 'twitter:image')
+        if vid_url and vid_url.startswith('/'):
+            vid_url = urllib.parse.urljoin(host, vid_url)
+        if img_url and img_url.startswith('/'):
+            img_url = urllib.parse.urljoin(host, img_url)
         sub_m = re.search(r'/(r/[A-Za-z0-9_]+)', path)
         subreddit = sub_m.group(1) if sub_m else 'reddit'
 
@@ -279,6 +407,7 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
 
         if vid_url:
             via = 'reddit_video' if 'v.redd.it/' in vid_url else 'direct'
+            safe_th = _safe_reddit_thumb(img_url or (gallery_urls[0] if gallery_urls else ''))
             return {
                 'ok': True,
                 'platform': 'reddit',
@@ -286,7 +415,7 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
                 'title': title,
                 'uploader': subreddit,
                 'duration': '',
-                'thumbnail': img_url or (gallery_urls[0] if gallery_urls else ''),
+                'thumbnail': safe_th,
                 'stream_url': vid_url,
                 'url': resolved,
                 'is_multi': False,
@@ -296,7 +425,7 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
                     'type': 'video',
                     'title': title,
                     'meta': 'MP4',
-                    'thumb': img_url or '',
+                    'thumb': safe_th,
                     'url': vid_url,
                     'ext': 'mp4',
                     'download_via': via,
@@ -305,7 +434,43 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
                 'summary': f'{subreddit} • Video (MP4)',
             }
 
-        chosen_imgs = [img_url] if img_url and not img_url.endswith('.ico') else gallery_urls[:12]
+        # Check if proxy page or og:image references RedGifs (watch/ifr/poster) before EVER falling back to a static cover image
+        rg_cand = ''
+        rg_m = re.search(r'https?://(?:[a-z0-9-]+\.)?redgifs\.com/(?:watch|ifr)/[A-Za-z0-9]+', body, re.IGNORECASE)
+        if rg_m:
+            rg_cand = rg_m.group(0)
+        elif img_url and 'redgifs.com' in img_url.lower():
+            rg_cand = img_url
+        else:
+            rg_p = re.search(r'https?://(?:files|thumbs\d*|media)\.redgifs\.com/[A-Za-z0-9_-]+\.(?:jpg|jpeg|webp|png|mp4)', body, re.IGNORECASE)
+            if rg_p:
+                rg_cand = rg_p.group(0)
+        if rg_cand:
+            rg = _probe_redgifs(rg_cand)
+            if rg and rg.get('url'):
+                return {
+                    'ok': True, 'platform': 'reddit', 'platform_name': 'Reddit',
+                    'title': title, 'uploader': subreddit, 'duration': '',
+                    'thumbnail': rg.get('thumb') or img_url or '', 'stream_url': rg['url'], 'url': resolved,
+                    'is_multi': False,
+                    'items': [{'id': 'rd_rg_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'HD MP4', 'thumb': rg.get('thumb') or img_url or '', 'url': rg['url'], 'ext': 'mp4', 'download_via': 'direct', 'referer': 'https://www.redgifs.com/'}],
+                    'summary': f'{subreddit} • Video (HD MP4)',
+                }
+            # Direct handoff to yt-dlp RedGifs extractor so we bypass Reddit's 403 completely
+            slug_m = re.search(r'redgifs\.com/(?:watch|ifr)/([A-Za-z0-9]+)', rg_cand, re.IGNORECASE) or re.search(r'redgifs\.com/([A-Za-z0-9]+?)(?:-mobile|-poster|-large|-silent)?\.', rg_cand, re.IGNORECASE)
+            if slug_m:
+                rg_watch = 'https://' + 'www.redgifs.com/watch/' + slug_m.group(1).lower()
+                return {
+                    'ok': True, 'platform': 'reddit', 'platform_name': 'Reddit',
+                    'title': title, 'uploader': subreddit, 'duration': '',
+                    'thumbnail': img_url or '', 'stream_url': '', 'url': rg_watch,
+                    'is_multi': False,
+                    'items': [{'id': 'rd_rg_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'MP4', 'thumb': img_url or '', 'url': rg_watch, 'ext': 'mp4', 'download_via': 'ytdlp', 'referer': rg_watch}],
+                    'summary': f'{subreddit} • RedGifs Video',
+                }
+            return None
+
+        chosen_imgs = gallery_urls[:25] if len(gallery_urls) > 1 else ([img_url] if img_url and not img_url.endswith('.ico') and 'redgifs.com' not in img_url.lower() else gallery_urls[:25])
         if chosen_imgs:
             items = []
             for idx, u in enumerate(chosen_imgs, start=1):
@@ -317,7 +482,7 @@ def _probe_reddit_via_proxy(path: str, resolved: str) -> Optional[Dict[str, Any]
                     'type': 'photo',
                     'title': f'{idx:02d} • Foto',
                     'meta': ext.upper(),
-                    'thumb': u,
+                    'thumb': _safe_reddit_thumb(u),
                     'url': u,
                     'ext': ext,
                     'download_via': 'direct',
@@ -344,11 +509,8 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
     """Inspect a Reddit post/gallery/video using JSON endpoint with rxddit/vxreddit 403-bypass fallback."""
     resolved = url
     if '/s/' in url or 'redd.it/' in url.lower():
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': UA_REDDIT})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                resolved = resp.geturl() or url
-        except Exception:
+        resolved = _resolve_redirect_location(url)
+        if resolved == url:
             resolved = resolve_redirect(url)
 
     parsed = urllib.parse.urlparse(resolved)
@@ -467,40 +629,68 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
             'summary': f'{subreddit} • Sesli Video ({dur or "MP4"})',
         }
 
-    # 3. Single direct image (or Reddit preview image)
+    # 3. RedGifs / Imgur .gifv / Reddit animated video_preview / variants (NEVER grab static cover thumbnail for videos/GIFs!)
     post_url = html.unescape(str(source_post.get('url_overridden_by_dest') or source_post.get('url') or ''))
+    prev_obj = source_post.get('preview') if isinstance(source_post.get('preview'), dict) else {}
+    prev_imgs = prev_obj.get('images') or []
+    cover_thumb = html.unescape((prev_imgs[0].get('source') or {}).get('url', '')) if prev_imgs and isinstance(prev_imgs[0], dict) else ''
+
+    if not items and 'redgifs.com/' in post_url.lower():
+        rg = _probe_redgifs(post_url)
+        if rg and rg.get('url'):
+            items.append({
+                'id': 'rd_rg_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'HD MP4',
+                'thumb': rg.get('thumb') or cover_thumb, 'url': rg['url'], 'ext': 'mp4',
+                'download_via': 'direct', 'referer': 'https://www.redgifs.com/',
+            })
+
+    if not items and re.search(r'\.gifv(\?|$)', post_url, re.IGNORECASE):
+        mp4_u = re.sub(r'\.gifv(\?|$)', r'.mp4\1', post_url, flags=re.IGNORECASE)
+        items.append({
+            'id': 'rd_gifv_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'MP4',
+            'thumb': cover_thumb, 'url': mp4_u, 'ext': 'mp4', 'download_via': 'direct', 'referer': resolved,
+        })
+
+    if not items:
+        rvp = prev_obj.get('reddit_video_preview')
+        if isinstance(rvp, dict) and rvp.get('fallback_url'):
+            fb_u = html.unescape(str(rvp['fallback_url']))
+            items.append({
+                'id': 'rd_vp_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'MP4',
+                'thumb': cover_thumb, 'url': fb_u, 'ext': 'mp4',
+                'download_via': 'reddit_video' if 'v.redd.it/' in fb_u else 'direct', 'referer': resolved,
+            })
+
+    if not items and prev_imgs and isinstance(prev_imgs[0], dict):
+        variants = prev_imgs[0].get('variants') or {}
+        mp4_v = ((variants.get('mp4') or {}).get('source') or {}).get('url', '')
+        gif_v = ((variants.get('gif') or {}).get('source') or {}).get('url', '')
+        if mp4_v:
+            items.append({
+                'id': 'rd_vmp4_1', 'index': 1, 'type': 'video', 'title': title, 'meta': 'MP4',
+                'thumb': cover_thumb, 'url': html.unescape(mp4_v), 'ext': 'mp4', 'download_via': 'direct', 'referer': resolved,
+            })
+        elif gif_v:
+            items.append({
+                'id': 'rd_vgif_1', 'index': 1, 'type': 'photo', 'title': title, 'meta': 'GIF',
+                'thumb': cover_thumb, 'url': html.unescape(gif_v), 'ext': 'gif', 'download_via': 'direct', 'referer': resolved,
+            })
+
+    # 4. Single direct image (strictly skip video domains so cover thumbnails are never saved as the media)
     if not items and re.search(r'\.(jpg|jpeg|png|webp|gif)(\?|$)', post_url, re.IGNORECASE):
         ext_m = re.search(r'\.(jpg|jpeg|png|webp|gif)', post_url, re.IGNORECASE)
         ext = ext_m.group(1).lower() if ext_m else 'jpg'
         items.append({
-            'id': 'rd_1',
-            'index': 1,
-            'type': 'photo',
-            'title': '01 • Orijinal Foto',
-            'meta': ext.upper(),
-            'thumb': post_url,
-            'url': post_url,
-            'ext': ext,
-            'download_via': 'direct',
-            'referer': resolved,
+            'id': 'rd_1', 'index': 1, 'type': 'photo', 'title': '01 • Orijinal Foto', 'meta': ext.upper(),
+            'thumb': post_url, 'url': post_url, 'ext': ext, 'download_via': 'direct', 'referer': resolved,
         })
-    elif not items:
-        prev_imgs = (source_post.get('preview') or {}).get('images') or []
-        if prev_imgs:
-            src_u = html.unescape((prev_imgs[0].get('source') or {}).get('url', ''))
-            if src_u:
-                items.append({
-                    'id': 'rd_1',
-                    'index': 1,
-                    'type': 'photo',
-                    'title': '01 • Orijinal Foto',
-                    'meta': 'JPG',
-                    'thumb': src_u,
-                    'url': src_u,
-                    'ext': 'jpg',
-                    'download_via': 'direct',
-                    'referer': resolved,
-                })
+    elif not items and cover_thumb:
+        is_vid_host = bool(source_post.get('is_video')) or any(h in post_url.lower() for h in ('v.redd.it', 'redgifs.com', 'gfycat.com', 'streamable.com', 'youtube.com', 'youtu.be'))
+        if not is_vid_host:
+            items.append({
+                'id': 'rd_1', 'index': 1, 'type': 'photo', 'title': '01 • Orijinal Foto', 'meta': 'JPG',
+                'thumb': cover_thumb, 'url': cover_thumb, 'ext': 'jpg', 'download_via': 'direct', 'referer': resolved,
+            })
 
     if items:
         return {
@@ -521,28 +711,128 @@ def probe_reddit(url: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _find_ig_sjs_node(obj: Any, target_code: str, require_carousel: bool = False) -> Optional[Dict[str, Any]]:
+    """Recursively find an Instagram media dict inside a data-sjs JSON payload."""
+    if isinstance(obj, dict):
+        has_carousel = isinstance(obj.get('carousel_media'), list) and len(obj.get('carousel_media') or []) > 0
+        has_single = isinstance(obj.get('image_versions2'), dict) or isinstance(obj.get('video_versions'), list)
+        code_ok = (not target_code) or (obj.get('code') == target_code) or (obj.get('shortcode') == target_code)
+        if code_ok and (has_carousel if require_carousel else (has_carousel or has_single)):
+            return obj
+        for v in obj.values():
+            found = _find_ig_sjs_node(v, target_code, require_carousel=require_carousel)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            found = _find_ig_sjs_node(v, target_code, require_carousel=require_carousel)
+            if found is not None:
+                return found
+    return None
+
+
+def _probe_ig_sjs(code: str) -> Tuple[List[Dict[str, Any]], str, str]:
+    """Extract full-res Instagram photo/carousel/video slides from 2026 data-sjs HTML payload."""
+    items: List[Dict[str, Any]] = []
+    owner = 'instagram'
+    caption = ''
+    try:
+        headers = {
+            'User-Agent': UA_DESKTOP,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+        }
+        page = _http_get_text(f'https://www.instagram.com/p/{code}/', headers=headers, timeout=12)
+    except Exception:
+        return items, owner, caption
+
+    for chunk in re.findall(r'<script[^>]*data-sjs[^>]*>(.*?)</script>', page, re.DOTALL):
+        if 'carousel_media' not in chunk and 'image_versions2' not in chunk and 'video_versions' not in chunk:
+            continue
+        try:
+            parsed = json.loads(chunk)
+        except Exception:
+            continue
+        node = (
+            _find_ig_sjs_node(parsed, code, require_carousel=True)
+            or _find_ig_sjs_node(parsed, '', require_carousel=True)
+            or _find_ig_sjs_node(parsed, code, require_carousel=False)
+            or _find_ig_sjs_node(parsed, '', require_carousel=False)
+        )
+        if not isinstance(node, dict):
+            continue
+        u_obj = node.get('user') or node.get('owner') or {}
+        if isinstance(u_obj, dict) and u_obj.get('username'):
+            owner = str(u_obj['username']).strip()
+        cap_obj = node.get('caption')
+        if isinstance(cap_obj, dict) and cap_obj.get('text'):
+            caption = str(cap_obj['text']).strip()
+
+        slides = node.get('carousel_media') if isinstance(node.get('carousel_media'), list) and node.get('carousel_media') else [node]
+        for idx, sl in enumerate(slides, start=1):
+            if not isinstance(sl, dict):
+                continue
+            vids = sl.get('video_versions') if isinstance(sl.get('video_versions'), list) else []
+            cands = ((sl.get('image_versions2') or {}).get('candidates') or []) if isinstance(sl.get('image_versions2'), dict) else []
+            best_img = None
+            if cands:
+                valid_c = [c for c in cands if isinstance(c, dict) and c.get('url')]
+                if valid_c:
+                    best_img = max(valid_c, key=lambda c: int(c.get('width') or 0) * int(c.get('height') or 0))
+            if vids:
+                valid_v = [v for v in vids if isinstance(v, dict) and v.get('url')]
+                if valid_v:
+                    best_v = max(valid_v, key=lambda v: int(v.get('width') or 0) * int(v.get('height') or 0))
+                    v_url = html.unescape(str(best_v['url']))
+                    th = html.unescape(str((best_img or {}).get('url') or v_url))
+                    w, h = best_v.get('width'), best_v.get('height')
+                    items.append({
+                        'id': f'ig_{idx}', 'index': idx, 'type': 'video',
+                        'title': f'{idx:02d} • Video', 'meta': f'{w}×{h}' if w and h else 'MP4',
+                        'thumb': th, 'url': v_url, 'ext': 'mp4', 'download_via': 'direct',
+                        'referer': f'https://www.instagram.com/p/{code}/',
+                    })
+                    continue
+            if best_img:
+                i_url = html.unescape(str(best_img['url']))
+                w, h = best_img.get('width'), best_img.get('height')
+                items.append({
+                    'id': f'ig_{idx}', 'index': idx, 'type': 'photo',
+                    'title': f'{idx:02d} • Foto', 'meta': f'{w}×{h}' if w and h else 'JPG',
+                    'thumb': i_url, 'url': i_url, 'ext': 'jpg', 'download_via': 'direct',
+                    'referer': f'https://www.instagram.com/p/{code}/',
+                })
+        if items:
+            break
+    return items, owner, caption
+
+
 def probe_instagram(url: str) -> Optional[Dict[str, Any]]:
-    """Inspect an Instagram Reel/Post/Carousel via embed JSON extractor."""
+    """Inspect an Instagram Reel/Post/Carousel via 2026 data-sjs + embed fallbacks."""
     m = IG_URL_RE.search(str(url or '').strip())
     if not m:
         return None
     code = m.group(1)
-    embed_url = f'https://www.instagram.com/p/{code}/embed/captioned/'
-    try:
-        body = _http_get_text(embed_url)
-    except Exception:
-        body = ''
 
+    items, owner, caption = _probe_ig_sjs(code)
+    body = ''
     media = None
-    data = _decode_json_after_key(body, r'"gql_data"\s*:')
-    if isinstance(data, dict):
-        media = data.get('shortcode_media')
-    if not isinstance(media, dict):
-        media = _decode_json_after_key(body, r'"shortcode_media"\s*:')
 
-    items: List[Dict[str, Any]] = []
-    owner = 'instagram'
-    caption = ''
+    if not items:
+        embed_url = f'https://www.instagram.com/p/{code}/embed/captioned/'
+        try:
+            body = _http_get_text(embed_url)
+        except Exception:
+            body = ''
+
+        data = _decode_json_after_key(body, r'"gql_data"\s*:')
+        if isinstance(data, dict):
+            media = data.get('shortcode_media')
+        if not isinstance(media, dict):
+            media = _decode_json_after_key(body, r'"shortcode_media"\s*:')
 
     if isinstance(media, dict):
         owner = (media.get('owner') or {}).get('username') or 'instagram'
@@ -577,26 +867,78 @@ def probe_instagram(url: str) -> Optional[Dict[str, Any]]:
                 'referer': f'https://www.instagram.com/p/{code}/',
             })
 
-    # HTML fallback when Instagram omits gql_data on photo-only posts (attribute-order agnostic)
+    # Escaped JSON / HTML fallback when Instagram omits gql_data on photo or carousel posts
     if not items and body:
-        pic_url = ''
-        for tag in re.findall(r'<img\b[^>]+>', body, re.IGNORECASE):
-            if 'EmbeddedMediaImage' in tag or 'cdninstagram' in tag or 'fbcdn' in tag:
-                if 'profile_pic' in tag.lower() or 's150x150' in tag.lower():
-                    continue
-                sm = re.search(r'\bsrc=["\']([^"\']+)["\']', tag, re.IGNORECASE)
-                if sm:
-                    pic_url = html.unescape(sm.group(1))
-                    break
-        if pic_url:
-            u_m = re.search(r'class="UsernameText"[^>]*>([^<]+)<', body)
-            if u_m:
-                owner = u_m.group(1).strip()
+        u_m = re.search(r'class="UsernameText"[^>]*>([^<]+)<', body)
+        if u_m:
+            owner = u_m.group(1).strip()
+
+        # Extract all unique carousel slide display_url entries from single/double-escaped embed payload
+        seen_urls = set()
+        for raw_u in re.findall(r'\\*"display_url\\*"\s*:\s*\\*"(https?:[^"\s]+?)\\*"', body):
+            clean_u = re.sub(r'\\+/', '/', raw_u)
+            clean_u = re.sub(r'\\+u0026', '&', clean_u)
+            clean_u = html.unescape(clean_u).rstrip('\\')
+            if not clean_u or clean_u in seen_urls or 's150x150' in clean_u or 'profile_pic' in clean_u:
+                continue
+            seen_urls.add(clean_u)
+            idx = len(items) + 1
             items.append({
-                'id': 'ig_1', 'index': 1, 'type': 'photo', 'title': '01 • Foto', 'meta': 'JPG',
-                'thumb': pic_url, 'url': pic_url, 'ext': 'jpg', 'download_via': 'direct',
+                'id': f'ig_{idx}', 'index': idx, 'type': 'photo', 'title': f'{idx:02d} • Foto', 'meta': 'JPG',
+                'thumb': clean_u, 'url': clean_u, 'ext': 'jpg', 'download_via': 'direct',
                 'referer': f'https://www.instagram.com/p/{code}/',
             })
+
+        if not items:
+            pic_url = ''
+            for tag in re.findall(r'<img\b[^>]+>', body, re.IGNORECASE):
+                if 'EmbeddedMediaImage' in tag or 'cdninstagram' in tag or 'fbcdn' in tag:
+                    if 'profile_pic' in tag.lower() or 's150x150' in tag.lower():
+                        continue
+                    sm = re.search(r'\bsrc=["\']([^"\']+)["\']', tag, re.IGNORECASE)
+                    if sm:
+                        pic_url = html.unescape(sm.group(1))
+                        break
+            if pic_url:
+                items.append({
+                    'id': 'ig_1', 'index': 1, 'type': 'photo', 'title': '01 • Foto', 'meta': 'JPG',
+                    'thumb': pic_url, 'url': pic_url, 'ext': 'jpg', 'download_via': 'direct',
+                    'referer': f'https://www.instagram.com/p/{code}/',
+                })
+
+    # If carousel indicators appear (RightChevron / sidecar / img_index=) but only 1 slide was found, probe slides 1..10 via kkinstagram
+    if len(items) <= 1 and ('RightChevron' in body or 'sidecar' in body.lower() or 'img_index=' in str(url)):
+        slide_items: List[Dict[str, Any]] = []
+        seen_slides = set()
+        for s_idx in range(1, 11):
+            try:
+                sb = _http_get_text(
+                    f'https://www.kkinstagram.com/p/{code}/{s_idx}',
+                    headers={'User-Agent': UA_EMBED_BOT, 'Accept': 'text/html'},
+                    timeout=7,
+                )
+                s_vid = _extract_meta(sb, 'og:video:secure_url') or _extract_meta(sb, 'og:video')
+                s_img = _extract_meta(sb, 'og:image') or _extract_meta(sb, 'twitter:image')
+                if s_vid and s_vid.startswith('/'):
+                    s_vid = urllib.parse.urljoin('https://www.kkinstagram.com', s_vid)
+                if s_img and s_img.startswith('/'):
+                    s_img = urllib.parse.urljoin('https://www.kkinstagram.com', s_img)
+                media_u = s_vid or (s_img if s_img and not s_img.endswith('.ico') else '')
+                if not media_u or media_u in seen_slides:
+                    break
+                seen_slides.add(media_u)
+                is_v = bool(s_vid)
+                slide_items.append({
+                    'id': f'ig_{s_idx}', 'index': s_idx, 'type': 'video' if is_v else 'photo',
+                    'title': f'{s_idx:02d} • {"Video" if is_v else "Foto"}',
+                    'meta': 'MP4' if is_v else 'JPG',
+                    'thumb': s_img or media_u, 'url': media_u, 'ext': 'mp4' if is_v else 'jpg',
+                    'download_via': 'direct', 'referer': f'https://www.instagram.com/p/{code}/',
+                })
+            except Exception:
+                break
+        if len(slide_items) > len(items):
+            items = slide_items
 
     # Embed proxy fallback (eeinstagram / kkinstagram / ddinstagram) with Discordbot UA
     if not items:
@@ -1037,6 +1379,18 @@ def probe_media(
     plat = detect_platform(clean_url)
     key = plat['key']
 
+    if 'redgifs.com/' in clean_url.lower():
+        rg = _probe_redgifs(clean_url)
+        if rg and rg.get('url'):
+            return {
+                'ok': True, 'platform': 'universal', 'platform_name': 'RedGifs',
+                'title': 'RedGifs Video', 'uploader': 'RedGifs', 'duration': '',
+                'thumbnail': rg.get('thumb') or '', 'stream_url': rg['url'], 'url': clean_url,
+                'is_multi': False,
+                'items': [{'id': 'rg_1', 'index': 1, 'type': 'video', 'title': 'RedGifs Video', 'meta': 'HD MP4', 'thumb': rg.get('thumb') or '', 'url': rg['url'], 'ext': 'mp4', 'download_via': 'direct', 'referer': 'https://www.redgifs.com/'}],
+                'summary': 'RedGifs • Video (HD MP4)',
+            }
+
     if key == 'reddit':
         res = probe_reddit(clean_url)
         if res:
@@ -1059,8 +1413,8 @@ def probe_media(
             tt_res = probe_tiktok_slideshow(clean_url)
             if tt_res:
                 return tt_res
-        # Fallback: scan webpage for high-res images (manga chapters, blogs, galleries)
-        img_res = probe_webpage_images(clean_url)
+        # Fallback: scan webpage for high-res images (never grab static poster for RedGifs video links)
+        img_res = None if 'redgifs.com/' in clean_url.lower() else probe_webpage_images(clean_url)
         if img_res:
             return img_res
         return {
