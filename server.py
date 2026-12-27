@@ -210,15 +210,14 @@ def _try_fast_social_tunnel(clean_url: str, plat: Dict[str, Any], mode: str, cus
     if mode in ('mp3_320', 'm4a', 'mute_video'):
         return None
     plat_key = plat['key']
-    if plat_key not in ('instagram', 'reddit', 'twitter', 'tiktok', 'pinterest'):
+    if plat_key not in ('instagram', 'reddit', 'twitter', 'tiktok'):
         return None
 
     probe_fn = {
-        'instagram': adapters.probe_instagram,
-        'reddit': adapters.probe_reddit,
-        'twitter': adapters.probe_twitter,
-        'tiktok': adapters.probe_tiktok_slideshow,
-        'pinterest': adapters.probe_pinterest,
+        'instagram': getattr(adapters, 'probe_instagram', None),
+        'reddit': getattr(adapters, 'probe_reddit', None),
+        'twitter': getattr(adapters, 'probe_twitter', None),
+        'tiktok': getattr(adapters, 'probe_tiktok_slideshow', None),
     }.get(plat_key)
     if not probe_fn:
         return None
