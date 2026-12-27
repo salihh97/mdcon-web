@@ -14,259 +14,407 @@
   <style>
     :root {
       --bg: #070D12;
-      --surface: rgba(14, 24, 33, 0.84);
+      --surface: rgba(14, 24, 33, 0.80);
+      --surface-strong: rgba(10, 18, 26, 0.94);
       --accent: #06B6D4;
       --accent2: #22D3EE;
-      --border: rgba(255, 255, 255, 0.10);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-hi: rgba(255, 255, 255, 0.16);
       --text: #F8FAFC;
       --muted: #94A3B8;
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
     }
+
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
     html, body {
-      margin: 0; padding: 0;
-      min-height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-      transition: background 0.35s ease;
-      overflow-x: hidden;
+      margin: 0; padding: 0; min-height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, Roboto, sans-serif;
+      transition: background 0.45s var(--ease);
+      overflow-x: hidden; -webkit-font-smoothing: antialiased;
     }
-    #fxCanvas {
-      position: fixed; inset: 0;
-      width: 100%; height: 100%;
-      pointer-events: none; z-index: 0;
+
+    #fxCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+    .aurora {
+      position: fixed; inset: 0; pointer-events: none; z-index: 1;
+      background:
+        radial-gradient(62% 38% at 18% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%),
+        radial-gradient(50% 34% at 88% 12%, color-mix(in srgb, var(--accent2) 15%, transparent), transparent 74%);
+      transition: background 0.5s var(--ease);
     }
+
     .app {
       position: relative; z-index: 2;
-      max-width: 520px; margin: 0 auto;
-      padding: calc(env(safe-area-inset-top, 10px) + 12px) 14px calc(env(safe-area-inset-bottom, 16px) + 96px);
+      max-width: 480px; margin: 0 auto;
+      padding: calc(env(safe-area-inset-top, 10px) + 14px) 14px calc(env(safe-area-inset-bottom, 16px) + 104px);
       display: flex; flex-direction: column; gap: 12px;
     }
+
     .card {
       background: var(--surface);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(22px) saturate(140%);
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
       border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 14px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      border-radius: 24px;
+      padding: 16px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: border-color 0.25s var(--ease), background 0.35s var(--ease);
     }
+
+    /* Compact Header */
     .top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .brand-logo {
-      width: 42px; height: 42px; border-radius: 13px; overflow: hidden; flex-shrink: 0;
-      border: 1px solid rgba(255,255,255,0.16);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+      width: 40px; height: 40px; border-radius: 13px; overflow: hidden; flex-shrink: 0;
+      border: 1px solid var(--border-hi);
+      box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 26%, rgba(0,0,0,0.45));
     }
     .brand-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .brand-name { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 6px; }
+    .brand-name { font-size: 18px; font-weight: 800; letter-spacing: -0.025em; display: flex; align-items: center; gap: 7px; }
     .badge {
-      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
       background: color-mix(in srgb, var(--accent) 22%, transparent);
       border: 1px solid color-mix(in srgb, var(--accent) 52%, transparent);
       color: #fff;
     }
-    .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pill-btn {
-      border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #fff;
-      border-radius: 12px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .icon-btn {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.05); color: var(--text);
+      border-radius: 12px; padding: 7px 11px; font-family: inherit; font-size: 12px; font-weight: 700;
+      cursor: pointer; transition: all 0.2s var(--ease); flex-shrink: 0;
+      display: inline-flex; align-items: center; gap: 6px;
     }
-    .pill-btn.on {
-      background: color-mix(in srgb, var(--accent) 24%, transparent);
-      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    .icon-btn:active { transform: scale(0.95); }
+    .icon-btn.on {
+      background: color-mix(in srgb, var(--accent) 20%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 50%, transparent);
     }
+    .theme-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+    }
+
     .tabs {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
       background: rgba(0,0,0,0.36); border: 1px solid var(--border);
-      border-radius: 14px; padding: 4px; margin-top: 11px;
+      border-radius: 15px; padding: 4px; margin-top: 12px;
     }
     .tab-btn {
-      border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 700;
-      padding: 9px 6px; border-radius: 10px; cursor: pointer; transition: 0.2s;
+      border: 0; background: transparent; color: var(--muted); font-family: inherit;
+      font-size: 13px; font-weight: 700; padding: 9px 6px; border-radius: 11px;
+      cursor: pointer; transition: all 0.22s var(--ease);
     }
     .tab-btn.active {
       background: linear-gradient(135deg, var(--accent), var(--accent2));
-      color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+      color: #fff;
+      box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 32%, rgba(0,0,0,0.3));
     }
-    .stepper {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px;
+
+    /* Hidden-by-default Theme Drawer */
+    .theme-drawer {
+      margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 7px; animation: fadeUp 0.2s var(--ease);
     }
     .step-nav {
-      width: 34px; height: 32px; border-radius: 10px; border: 1px solid var(--border);
+      width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border);
       background: rgba(255,255,255,0.06); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
     }
     .theme-select {
-      flex: 1; height: 32px; border-radius: 10px; border: 1px solid var(--border);
-      background: rgba(0,0,0,0.36); color: #fff; font-size: 12px; font-weight: 700;
+      flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.38); color: #fff; font-family: inherit; font-size: 12px; font-weight: 700;
       padding: 0 10px; outline: none;
     }
-    .eyebrow { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .theme-select option { background: #0B1219; color: #F8FAFC; }
+
+    /* Hero Download Input */
+    .hero-label {
+      font-size: 15px; font-weight: 800; letter-spacing: -0.015em; margin-bottom: 4px;
+    }
+    .hero-hint {
+      font-size: 12.5px; color: var(--muted); margin-bottom: 12px; line-height: 1.4;
+    }
+    .url-bar {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(0,0,0,0.38); border: 1px solid var(--border);
+      border-radius: 16px; padding: 5px 6px 5px 13px;
+      transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+    }
+    .url-bar:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    .url-bar input {
+      flex: 1; min-width: 0; border: 0; background: transparent; color: #fff;
+      font-family: inherit; font-size: 14.5px; padding: 9px 0; outline: none;
+    }
+    .url-bar input::placeholder { color: rgba(148,163,184,0.72); }
+    .url-action {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.08); color: #fff;
+      font-family: inherit; font-size: 12.5px; font-weight: 700;
+      padding: 9px 13px; border-radius: 12px; cursor: pointer; flex-shrink: 0;
+      transition: all 0.18s var(--ease);
+    }
+    .url-action:active { transform: scale(0.95); }
+
+    /* Simple 2-Choice Mode Switch (Video vs Ses) */
+    .mode-switch {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;
+    }
+    .mode-pill {
+      border-radius: 16px; border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+      padding: 12px; color: #fff; font-family: inherit; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 14px; font-weight: 800; transition: all 0.2s var(--ease);
+    }
+    .mode-pill:active { transform: scale(0.97); }
+    .mode-pill.active {
+      background: color-mix(in srgb, var(--accent) 22%, rgba(0,0,0,0.18));
+      border-color: var(--accent);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    .mode-pill svg { width: 18px; height: 18px; }
+
+    /* Primary CTA */
+    .btn-main {
+      width: 100%; margin-top: 12px; border: 0; border-radius: 17px;
+      padding: 15px; font-family: inherit; font-size: 15.5px; font-weight: 800;
+      color: #fff; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 36%, rgba(0,0,0,0.4)), inset 0 1px 0 rgba(255,255,255,0.28);
+      transition: all 0.2s var(--ease);
+    }
+    .btn-main:active { transform: scale(0.98); }
+    .btn-main:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+    /* Preview */
+    .probe-box {
+      display: flex; gap: 11px; align-items: center; margin-top: 12px;
+      padding: 10px; border-radius: 16px;
+      background: rgba(0,0,0,0.34); border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+      animation: fadeUp 0.25s var(--ease);
+    }
+    .probe-box img {
+      width: 72px; height: 52px; object-fit: cover; border-radius: 11px; flex-shrink: 0;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.05);
+    }
+
+    /* Progress & Done Guide */
+    .dl-prog-wrap { margin-top: 12px; animation: fadeUp 0.2s var(--ease); }
+    .dl-prog-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 700;
+    }
+    #dlProgressPct { font-family: "SF Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; color: #fff; }
+    .dl-prog-track { width: 100%; height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .dl-prog-bar {
+      width: 18%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      transition: width 0.28s var(--ease);
+    }
+    .dl-prog-bar.indet { width: 42%; animation: mdconSlide 1.3s ease-in-out infinite; }
+    @keyframes mdconSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+
+    .done-guide {
+      margin-top: 12px; padding: 11px 13px; border-radius: 14px;
+      background: color-mix(in srgb, var(--accent) 14%, rgba(0,0,0,0.3));
+      border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+      font-size: 12px; line-height: 1.48; color: #E2E8F0;
+      animation: fadeUp 0.25s var(--ease);
+    }
+
+    /* Multi-item Picker */
+    .picker-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 10px; }
+    .picker-item {
+      background: rgba(0,0,0,0.36); border: 1px solid var(--border);
+      border-radius: 15px; overflow: hidden; display: flex; flex-direction: column;
+    }
+    .picker-item img { width: 100%; height: 116px; object-fit: cover; background: rgba(255,255,255,0.05); }
+    .picker-item-foot {
+      padding: 8px 9px; display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; font-size: 11.5px; color: var(--muted); font-weight: 700;
+    }
+
+    /* Collapsible Extra Options */
+    details summary {
+      cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted);
+      list-style: none; display: flex; justify-content: space-between; align-items: center;
+    }
+    details summary::-webkit-details-marker { display: none; }
     .input {
-      width: 100%; border-radius: 14px; border: 1px solid var(--border);
-      background: rgba(0,0,0,0.34); color: #fff; padding: 12px 13px; font-size: 14px; outline: none;
+      width: 100%; border-radius: 13px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.36); color: #fff; font-family: inherit;
+      padding: 11px 12px; font-size: 13.5px; outline: none;
     }
     .input:focus { border-color: var(--accent); }
-    .row { display: flex; gap: 8px; margin-top: 10px; }
-    .btn {
-      flex: 1; border: 1px solid var(--border); border-radius: 13px; padding: 11px 10px;
-      background: rgba(255,255,255,0.06); color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
-    }
-    .btn.primary {
-      border: 0; background: linear-gradient(135deg, var(--accent), var(--accent2));
-      padding: 14px; font-size: 14.5px; font-weight: 800;
-      box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent);
-    }
-    .btn:disabled { opacity: 0.55; cursor: wait; }
-    .fmt-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .fmt-card {
-      border-radius: 15px; border: 1px solid var(--border); background: rgba(255,255,255,0.04);
-      padding: 11px 12px; text-align: left; color: #fff; cursor: pointer;
-    }
-    .fmt-card.active {
-      background: color-mix(in srgb, var(--accent) 20%, transparent);
-      border-color: var(--accent);
-    }
-    .fmt-title { font-size: 13px; font-weight: 800; }
-    .fmt-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
-    .probe-box {
-      display: flex; gap: 10px; align-items: center; margin-top: 10px;
-      padding: 10px; border-radius: 14px; background: rgba(0,0,0,0.30); border: 1px solid var(--border);
-    }
-    .probe-box img { width: 72px; height: 50px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
-    .search-item { display: flex; flex-direction: column; gap: 10px; }
-    .search-top { display: flex; gap: 10px; align-items: center; }
-    .search-top img { width: 84px; height: 56px; object-fit: cover; border-radius: 10px; flex-shrink: 0; background: rgba(255,255,255,0.06); }
-    .small-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .row { display: flex; gap: 8px; margin-top: 9px; }
+
     .sm-pill {
       border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #fff;
-      border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      font-family: inherit; border-radius: 11px; padding: 7px 11px; font-size: 11.5px;
+      font-weight: 700; cursor: pointer; transition: all 0.18s var(--ease);
     }
+    .sm-pill:active { transform: scale(0.94); }
     .sm-pill.accent {
       background: color-mix(in srgb, var(--accent) 24%, transparent);
       border-color: color-mix(in srgb, var(--accent) 55%, transparent);
     }
+
+    .search-item { display: flex; flex-direction: column; gap: 10px; animation: fadeUp 0.24s var(--ease); }
+    .search-top { display: flex; gap: 11px; align-items: center; }
+    .search-top img { width: 84px; height: 56px; object-fit: cover; border-radius: 12px; flex-shrink: 0; background: rgba(255,255,255,0.06); }
+    .small-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
     .hidden { display: none !important; }
     .ios-tip {
-      font-size: 11.5px; line-height: 1.45; color: #E2E8F0;
+      font-size: 12.5px; line-height: 1.48; color: #F1F5F9;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-      background: color-mix(in srgb, var(--accent) 14%, rgba(10,16,24,0.9));
+      background: color-mix(in srgb, var(--accent) 14%, rgba(10,16,24,0.92));
+      padding: 12px 14px;
     }
+
     .player-bar {
       position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 10px) + 10px);
-      max-width: 496px; margin: 0 auto; z-index: 20;
-      background: rgba(11, 16, 26, 0.96); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-      border-radius: 18px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+      max-width: 456px; margin: 0 auto; z-index: 20;
+      background: var(--surface-strong); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      border-radius: 20px; padding: 11px 13px; box-shadow: 0 14px 34px rgba(0,0,0,0.58);
     }
-    .player-bar audio { width: 100%; height: 32px; margin-top: 6px; }
-    .dl-prog-wrap { margin-top: 10px; }
-    .dl-prog-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; font-weight: 700; }
-    .dl-prog-track { width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
-    .dl-prog-bar { width: 42%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent2)); animation: mdconSlide 1.3s ease-in-out infinite; }
-    @keyframes mdconSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+    .player-bar audio { width: 100%; height: 32px; margin-top: 7px; }
+
     .toast {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 12px) + 20px);
       transform: translateX(-50%); z-index: 30;
-      background: rgba(10, 14, 22, 0.96); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+      background: var(--surface-strong); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
       color: #fff; font-size: 12.5px; font-weight: 700; padding: 10px 16px; border-radius: 14px;
       white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.5);
     }
-    details summary { cursor: pointer; font-size: 13px; font-weight: 700; list-style: none; display: flex; justify-content: space-between; }
-    details summary::-webkit-details-marker { display: none; }
+
+    .empty-state { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .empty-state strong { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
+
+    .view-pane { display: flex; flex-direction: column; gap: 12px; animation: fadeUp 0.24s var(--ease); }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
 <body>
   <canvas id="fxCanvas"></canvas>
+  <div class="aurora"></div>
 
   <div class="app">
-    <div id="inAppTip" class="card ios-tip hidden" style="border-color:rgba(249,115,22,0.75);background:rgba(249,115,22,0.18);">
-      <span><strong>Önemli:</strong> Instagram/uygulama içi tarayıcı dosya indirmeyi engeller. Sağ üstteki <strong>•••</strong> menüsünden <strong>Harici Tarayıcıda / Safari'de Aç</strong> de!</span>
+    <div id="inAppTip" class="card ios-tip hidden" style="border-color:rgba(249,115,22,0.8);background:rgba(249,115,22,0.2);">
+      <span><strong>Önemli:</strong> Instagram içinden dosya inmez. Sağ üstteki <strong>•••</strong> simgesine basıp <strong>Safari'de Aç</strong> de!</span>
     </div>
     <div id="iosTip" class="card ios-tip hidden">
-      <span><strong>iPhone İpucu:</strong> Uygulama gibi kullanmak için Safari'de alttaki <strong>Paylaş → Ana Ekrana Ekle</strong>'ye dokun.</span>
+      <span><strong>Uygulama gibi kullan:</strong> Safari'de alttaki <strong>Paylaş → Ana Ekrana Ekle</strong>'ye dokun.</span>
       <button type="button" class="sm-pill" onclick="document.getElementById('iosTip').classList.add('hidden')">Tamam</button>
     </div>
 
-    <header class="card">
+    <header class="card" style="padding:14px;">
       <div class="top-row">
         <div class="brand">
           <div class="brand-logo"><img src="/static/icon.png" alt="Mdcon" /></div>
           <div style="min-width:0;">
-            <div class="brand-name">Mdcon <span id="platBadge" class="badge">Evrensel</span></div>
-            <div id="subText" class="sub">Paylaş veya bağlantı yapıştır</div>
+            <div class="brand-name">Mdcon <span id="platBadge" class="badge">Hazır</span></div>
+            <div id="subText" class="sub">Instagram, YouTube, TikTok, X, Reddit</div>
           </div>
         </div>
-        <button type="button" id="fxBtn" class="pill-btn on">✨ FX</button>
+        <button type="button" id="btnToggleTheme" class="icon-btn">
+          <span class="theme-dot"></span>Tema
+        </button>
+      </div>
+
+      <div id="themeDrawer" class="theme-drawer hidden">
+        <button type="button" id="prevTheme" class="step-nav" aria-label="Önceki tema">‹</button>
+        <select id="themeSelect" class="theme-select" aria-label="Tema seç"></select>
+        <button type="button" id="nextTheme" class="step-nav" aria-label="Sonraki tema">›</button>
+        <button type="button" id="fxBtn" class="icon-btn on" style="padding:7px 10px;">✨</button>
       </div>
 
       <div class="tabs">
-        <button type="button" class="tab-btn" data-tab="search">Arama</button>
-        <button type="button" class="tab-btn active" data-tab="download">İndirme</button>
+        <button type="button" class="tab-btn active" data-tab="download">İndir</button>
+        <button type="button" class="tab-btn" data-tab="search">Müzik Ara</button>
         <button type="button" class="tab-btn" data-tab="history">Geçmiş</button>
-      </div>
-
-      <div class="stepper">
-        <button type="button" id="prevTheme" class="step-nav">‹</button>
-        <select id="themeSelect" class="theme-select"></select>
-        <button type="button" id="nextTheme" class="step-nav">›</button>
       </div>
     </header>
 
-    <!-- DOWNLOAD TAB -->
-    <section id="tab-download" style="display:flex;flex-direction:column;gap:12px;">
+    <!-- DOWNLOAD TAB (Ultra-Simple 2-Step Flow) -->
+    <section id="tab-download" class="view-pane">
       <div class="card">
-        <div class="eyebrow"><span>Medya Bağlantısı</span><span id="platLabel">Evrensel</span></div>
-        <input id="urlInput" class="input" type="url" placeholder="YouTube, Instagram, Reddit, TikTok, SoundCloud..." autocomplete="off" />
-        <div class="row">
-          <button type="button" id="btnPaste" class="btn">Yapıştır</button>
-          <button type="button" id="btnProbe" class="btn">Analiz Et</button>
-          <button type="button" id="btnClear" class="btn">Temizle</button>
+        <div class="hero-label">Linki yapıştır, hemen indir</div>
+        <div class="hero-hint">Instagram, YouTube, TikTok, Reddit, X veya Pinterest linkini buraya bırak.</div>
+
+        <div class="url-bar">
+          <input id="urlInput" type="url" placeholder="Linki buraya yapıştır..." autocomplete="off" />
+          <button type="button" id="btnUrlAction" class="url-action">Yapıştır</button>
         </div>
+
         <div id="probeBox" class="probe-box hidden">
           <img id="probeThumb" src="" alt="" />
           <div style="min-width:0;flex:1;">
-            <div id="probeTitle" style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+            <div id="probeTitle" style="font-size:13.5px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;"></div>
             <div id="probeSummary" class="sub" style="margin-top:3px;"></div>
           </div>
         </div>
-      </div>
 
-      <div class="card">
-        <div class="eyebrow"><span>Format &amp; Kalite</span></div>
-        <div class="fmt-grid" id="fmtGrid">
-          <button type="button" class="fmt-card active" data-mode="video_1080"><div class="fmt-title">Video 1080p</div><div class="fmt-sub">Full HD MP4</div></button>
-          <button type="button" class="fmt-card" data-mode="video_720"><div class="fmt-title">Video 720p</div><div class="fmt-sub">Hızlı &amp; Hafif</div></button>
-          <button type="button" class="fmt-card" data-mode="mp3_320"><div class="fmt-title">Ses MP3</div><div class="fmt-sub">320 kbps + Kapak</div></button>
-          <button type="button" class="fmt-card" data-mode="m4a"><div class="fmt-title">Ses M4A</div><div class="fmt-sub">iPhone Uyumlu</div></button>
+        <div class="mode-switch">
+          <button type="button" class="mode-pill active" data-simple="video">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>
+            Video
+          </button>
+          <button type="button" class="mode-pill" data-simple="audio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            Ses (MP3)
+          </button>
         </div>
-        <div style="margin-top:10px;">
-          <input id="customName" class="input" type="text" placeholder="Otomatik temiz dosya adı..." />
-        </div>
-        <div class="row">
-          <button type="button" id="btnDownload" class="btn primary">İndir</button>
-        </div>
+
+        <button type="button" id="btnDownload" class="btn-main">İndir</button>
+
         <div id="dlProgressWrap" class="dl-prog-wrap hidden">
           <div class="dl-prog-head">
             <span id="dlProgressText">Hazırlanıyor...</span>
             <span id="dlProgressPct">•••</span>
           </div>
-          <div class="dl-prog-track"><div class="dl-prog-bar"></div></div>
+          <div class="dl-prog-track"><div id="dlProgressBar" class="dl-prog-bar indet"></div></div>
+        </div>
+
+        <div id="doneGuide" class="done-guide hidden"></div>
+
+        <div id="pickerWrap" class="hidden" style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--muted);">
+            <span>İndirmek istediklerini seç</span><span id="pickerCount">0 öğe</span>
+          </div>
+          <div id="pickerGrid" class="picker-grid"></div>
         </div>
       </div>
 
-      <div class="card">
+      <!-- Optional Advanced Drawer (Tucked Away) -->
+      <div class="card" style="padding:13px 16px;">
         <details>
-          <summary><span>Kesit Kırpıcı (İsteğe Bağlı)</span><span style="color:var(--muted);">▾</span></summary>
-          <div class="row" style="margin-top:10px;">
-            <input id="clipStart" class="input" type="text" placeholder="Başlangıç (0:00)" />
-            <input id="clipEnd" class="input" type="text" placeholder="Bitiş (1:00)" />
+          <summary><span>Daha Fazla Seçenek (Kalite, Ad, Kırpma)</span><span>▾</span></summary>
+          <div style="margin-top:12px;display:flex;flex-direction:column;gap:9px;">
+            <div class="small-row" id="extraModeRow">
+              <button type="button" class="sm-pill accent" data-mode="video_1080">Video 1080p</button>
+              <button type="button" class="sm-pill" data-mode="video_720">Video 720p (Hafif)</button>
+              <button type="button" class="sm-pill" data-mode="mp3_320">MP3 (320k)</button>
+              <button type="button" class="sm-pill" data-mode="m4a">M4A (iPhone)</button>
+            </div>
+            <input id="customName" class="input" type="text" placeholder="Özel dosya adı (isteğe bağlı)..." />
+            <div class="row" style="margin-top:0;">
+              <input id="clipStart" class="input" type="text" placeholder="Başlangıç (0:00)" />
+              <input id="clipEnd" class="input" type="text" placeholder="Bitiş (0:30)" />
+            </div>
           </div>
         </details>
       </div>
     </section>
 
     <!-- SEARCH TAB -->
-    <section id="tab-search" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+    <section id="tab-search" class="view-pane hidden">
       <div class="card">
         <div class="tabs" style="margin-top:0;margin-bottom:10px;">
           <button type="button" class="tab-btn active" data-src="youtube">YouTube</button>
@@ -274,17 +422,22 @@
           <button type="button" class="tab-btn" data-src="soundcloud">SoundCloud</button>
         </div>
         <div class="row" style="margin-top:0;">
-          <input id="searchInput" class="input" type="search" placeholder="Şarkı, sanatçı veya video ara..." />
-          <button type="button" id="btnSearch" class="btn primary" style="flex:0 0 82px;padding:10px;">Ara</button>
+          <input id="searchInput" class="input" type="search" placeholder="Şarkı veya sanatçı yaz..." />
+          <button type="button" id="btnSearch" class="btn-main" style="width:auto;margin:0;padding:0 18px;font-size:13.5px;border-radius:13px;">Ara</button>
         </div>
       </div>
-      <div id="searchList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      <div id="searchList" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="card empty-state">
+          <strong>Şarkı veya Video Ara</strong>
+          İstediğin parçayı yazıp önce dinleyebilir, sonra tek dokunuşla indirebilirsin.
+        </div>
+      </div>
     </section>
 
     <!-- HISTORY TAB -->
-    <section id="tab-history" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
-      <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
-        <span id="histCount" style="font-size:13px;font-weight:800;">0 kayıt</span>
+    <section id="tab-history" class="view-pane hidden">
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:13px 16px;">
+        <span id="histCount" style="font-size:13.5px;font-weight:800;">0 kayıt</span>
         <button type="button" id="btnClearHist" class="sm-pill">Temizle</button>
       </div>
       <div id="histList" style="display:flex;flex-direction:column;gap:10px;"></div>
@@ -312,27 +465,30 @@
     else if (isIOS && !isStandalone) document.getElementById('iosTip').classList.remove('hidden');
 
     const THEMES = [
-      { id: 'auto', name: 'Oto Palet', bg: '#070D12', surface: 'rgba(14,24,33,0.84)', accent: '#06B6D4', accent2: '#22D3EE' },
-      { id: 'northern-forest', name: 'Kuzey Ormanı', bg: '#06120B', surface: 'rgba(11,29,17,0.84)', accent: '#10B981', accent2: '#F59E0B' },
-      { id: 'amethyst-velvet', name: 'Ametist Gece', bg: '#12081C', surface: 'rgba(28,12,42,0.84)', accent: '#A855F7', accent2: '#EC4899' },
-      { id: 'chrono-steampunk', name: 'Amber Dust', bg: '#0D0905', surface: 'rgba(22,16,8,0.85)', accent: '#E09F3E', accent2: '#B86B35' },
-      { id: 'digital-matrix', name: 'Digital Matrix', bg: '#020703', surface: 'rgba(4,14,6,0.86)', accent: '#00E676', accent2: '#00A152' },
-      { id: 'sakura-zen', name: 'Sakura Zen', bg: '#080612', surface: 'rgba(16,14,28,0.85)', accent: '#F472B6', accent2: '#EC4899' },
-      { id: 'arctic-blizzard', name: 'Winter Frost', bg: '#050C18', surface: 'rgba(13,30,54,0.85)', accent: '#0284C7', accent2: '#38BDF8' },
-      { id: 'obsidian-gold', name: 'Obsidian Gold', bg: '#09090B', surface: 'rgba(18,18,22,0.88)', accent: '#D4AF37', accent2: '#DFBE6F' },
-      { id: 'midnight-espresso', name: 'Midnight Espresso', bg: '#0D0806', surface: 'rgba(23,16,12,0.88)', accent: '#C87D55', accent2: '#E0A96D' },
-      { id: 'velvet-bordeaux', name: 'Velvet Bordeaux', bg: '#11060B', surface: 'rgba(27,11,18,0.88)', accent: '#BE4B6E', accent2: '#D8A48F' },
-      { id: 'moonlit-bamboo', name: 'Moonlit Bamboo', bg: '#060D0A', surface: 'rgba(13,24,19,0.88)', accent: '#5E9C76', accent2: '#A3C9A8' },
+      { id: 'auto', name: 'Oto Palet', bg: '#070D12', surface: 'rgba(14,24,33,0.80)', accent: '#06B6D4', accent2: '#22D3EE', fx: 'orbs' },
+      { id: 'northern-forest', name: 'Kuzey Ormanı', bg: '#06120B', surface: 'rgba(11,29,17,0.82)', accent: '#10B981', accent2: '#F59E0B', fx: 'embers' },
+      { id: 'amethyst-velvet', name: 'Ametist Gece', bg: '#12081C', surface: 'rgba(28,12,42,0.82)', accent: '#A855F7', accent2: '#EC4899', fx: 'orbs' },
+      { id: 'chrono-steampunk', name: 'Amber Dust', bg: '#0D0905', surface: 'rgba(22,16,8,0.84)', accent: '#E09F3E', accent2: '#B86B35', fx: 'embers' },
+      { id: 'digital-matrix', name: 'Digital Matrix', bg: '#020703', surface: 'rgba(4,14,6,0.85)', accent: '#00E676', accent2: '#00A152', fx: 'matrix' },
+      { id: 'sakura-zen', name: 'Sakura Zen', bg: '#080612', surface: 'rgba(16,14,28,0.84)', accent: '#F472B6', accent2: '#EC4899', fx: 'petals' },
+      { id: 'arctic-blizzard', name: 'Winter Frost', bg: '#050C18', surface: 'rgba(13,30,54,0.84)', accent: '#0284C7', accent2: '#38BDF8', fx: 'snow' },
+      { id: 'obsidian-gold', name: 'Obsidian Gold', bg: '#09090B', surface: 'rgba(18,18,22,0.86)', accent: '#D4AF37', accent2: '#DFBE6F', fx: 'embers' },
+      { id: 'midnight-espresso', name: 'Midnight Espresso', bg: '#0D0806', surface: 'rgba(23,16,12,0.86)', accent: '#C87D55', accent2: '#E0A96D', fx: 'embers' },
+      { id: 'velvet-bordeaux', name: 'Velvet Bordeaux', bg: '#11060B', surface: 'rgba(27,11,18,0.86)', accent: '#BE4B6E', accent2: '#D8A48F', fx: 'orbs' },
+      { id: 'moonlit-bamboo', name: 'Moonlit Bamboo', bg: '#060D0A', surface: 'rgba(13,24,19,0.86)', accent: '#5E9C76', accent2: '#A3C9A8', fx: 'petals' },
     ];
 
     const PLATFORMS = {
-      youtube: { name: 'YouTube', bg: '#110707', surface: 'rgba(28,14,14,0.85)', accent: '#EF4444', accent2: '#F87171' },
-      ytmusic: { name: 'YT Music', bg: '#12070B', surface: 'rgba(30,14,21,0.85)', accent: '#F43F5E', accent2: '#FB7185' },
-      instagram: { name: 'Instagram', bg: '#12070E', surface: 'rgba(29,14,24,0.85)', accent: '#EC4899', accent2: '#F472B6' },
-      reddit: { name: 'Reddit', bg: '#100A07', surface: 'rgba(27,18,13,0.85)', accent: '#F97316', accent2: '#FB923C' },
-      facebook: { name: 'Facebook', bg: '#070C16', surface: 'rgba(15,24,42,0.85)', accent: '#1877F2', accent2: '#3B82F6' },
-      soundcloud: { name: 'SoundCloud', bg: '#110B07', surface: 'rgba(29,20,14,0.85)', accent: '#FB923C', accent2: '#FDBA74' },
-      universal: { name: 'Evrensel', bg: '#070D12', surface: 'rgba(14,24,33,0.84)', accent: '#06B6D4', accent2: '#22D3EE' },
+      youtube: { name: 'YouTube', bg: '#110707', surface: 'rgba(28,14,14,0.82)', accent: '#EF4444', accent2: '#F87171' },
+      ytmusic: { name: 'YT Music', bg: '#12070B', surface: 'rgba(30,14,21,0.82)', accent: '#F43F5E', accent2: '#FB7185' },
+      instagram: { name: 'Instagram', bg: '#12070E', surface: 'rgba(29,14,24,0.82)', accent: '#EC4899', accent2: '#F472B6' },
+      reddit: { name: 'Reddit', bg: '#100A07', surface: 'rgba(27,18,13,0.82)', accent: '#F97316', accent2: '#FB923C' },
+      tiktok: { name: 'TikTok', bg: '#070E12', surface: 'rgba(14,24,32,0.82)', accent: '#06B6D4', accent2: '#EC4899' },
+      twitter: { name: 'X / Twitter', bg: '#090C12', surface: 'rgba(18,24,34,0.84)', accent: '#38BDF8', accent2: '#94A3B8' },
+      pinterest: { name: 'Pinterest', bg: '#130709', surface: 'rgba(30,14,17,0.82)', accent: '#E11D48', accent2: '#FB7185' },
+      facebook: { name: 'Facebook', bg: '#070C16', surface: 'rgba(15,24,42,0.82)', accent: '#1877F2', accent2: '#3B82F6' },
+      soundcloud: { name: 'SoundCloud', bg: '#110B07', surface: 'rgba(29,20,14,0.82)', accent: '#FB923C', accent2: '#FDBA74' },
+      universal: { name: 'Hazır', bg: '#070D12', surface: 'rgba(14,24,33,0.80)', accent: '#06B6D4', accent2: '#22D3EE' },
     };
 
     let state = {
@@ -342,6 +498,7 @@
       platform: 'universal',
       mode: 'video_1080',
       searchSource: 'youtube',
+      lastProbedUrl: '',
       history: JSON.parse(localStorage.getItem('mdcon_web_hist') || '[]'),
     };
 
@@ -352,6 +509,21 @@
       opt.textContent = `${t.name} (${i + 1}/${THEMES.length})`;
       themeSelect.appendChild(opt);
     });
+
+    function detectPlatformLocal(raw) {
+      const s = (raw || '').toLowerCase();
+      if (!s) return 'universal';
+      if (s.includes('music.youtube.')) return 'ytmusic';
+      if (s.includes('youtube.') || s.includes('youtu.be')) return 'youtube';
+      if (s.includes('instagram.') || s.includes('instagr.am')) return 'instagram';
+      if (s.includes('reddit.') || s.includes('redd.it')) return 'reddit';
+      if (s.includes('tiktok.')) return 'tiktok';
+      if (s.includes('x.com/') || s.includes('twitter.')) return 'twitter';
+      if (s.includes('pinterest.') || s.includes('pin.it')) return 'pinterest';
+      if (s.includes('soundcloud.')) return 'soundcloud';
+      if (s.includes('facebook.') || s.includes('fb.watch')) return 'facebook';
+      return 'universal';
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -372,9 +544,25 @@
       r.setProperty('--accent2', pal.accent2);
       document.querySelector('meta[name="theme-color"]').setAttribute('content', pal.bg);
       document.getElementById('platBadge').textContent = p.name;
-      document.getElementById('platLabel').textContent = p.name;
       themeSelect.value = state.themeId;
       document.getElementById('fxBtn').classList.toggle('on', state.fx);
+    }
+
+    function syncModeUI(mode) {
+      state.mode = mode;
+      const isAudio = mode === 'mp3_320' || mode === 'm4a';
+      document.querySelectorAll('[data-simple]').forEach(b => {
+        b.classList.toggle('active', b.dataset.simple === (isAudio ? 'audio' : 'video'));
+      });
+      document.querySelectorAll('[data-mode]').forEach(b => {
+        b.classList.toggle('accent', b.dataset.mode === mode);
+      });
+      document.getElementById('btnDownload').textContent = isAudio ? 'Sesi İndir' : 'Videoyu İndir';
+    }
+
+    function syncUrlActionBtn() {
+      const hasVal = !!document.getElementById('urlInput').value.trim();
+      document.getElementById('btnUrlAction').textContent = hasVal ? 'Temizle' : 'Yapıştır';
     }
 
     function setTheme(id) {
@@ -383,6 +571,9 @@
       applyPalette();
     }
 
+    document.getElementById('btnToggleTheme').onclick = () => {
+      document.getElementById('themeDrawer').classList.toggle('hidden');
+    };
     themeSelect.addEventListener('change', () => setTheme(themeSelect.value));
     document.getElementById('prevTheme').onclick = () => {
       const idx = THEMES.findIndex(x => x.id === state.themeId);
@@ -396,6 +587,54 @@
       state.fx = !state.fx;
       localStorage.setItem('mdcon_web_fx', state.fx ? '1' : '0');
       applyPalette();
+    };
+
+    // Auto-detect & auto-preview when user pastes or types a URL!
+    let __probeTimer = null;
+    const urlInput = document.getElementById('urlInput');
+    urlInput.addEventListener('input', () => {
+      const val = urlInput.value.trim();
+      syncUrlActionBtn();
+      state.platform = detectPlatformLocal(val);
+      applyPalette();
+      clearTimeout(__probeTimer);
+      if (/https?:\/\/\S+/i.test(val) && val !== state.lastProbedUrl) {
+        __probeTimer = setTimeout(() => runProbe(true), 450);
+      } else if (!val) {
+        document.getElementById('probeBox').classList.add('hidden');
+        document.getElementById('pickerWrap').classList.add('hidden');
+        document.getElementById('doneGuide').classList.add('hidden');
+      }
+    });
+
+    document.getElementById('btnUrlAction').onclick = async () => {
+      if (urlInput.value.trim()) {
+        urlInput.value = '';
+        document.getElementById('customName').value = '';
+        document.getElementById('probeBox').classList.add('hidden');
+        document.getElementById('pickerWrap').classList.add('hidden');
+        document.getElementById('doneGuide').classList.add('hidden');
+        state.lastProbedUrl = '';
+        state.platform = 'universal';
+        syncUrlActionBtn();
+        applyPalette();
+        return;
+      }
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt && txt.trim()) {
+          urlInput.value = txt.trim();
+          syncUrlActionBtn();
+          state.platform = detectPlatformLocal(txt.trim());
+          applyPalette();
+          runProbe(true);
+        } else {
+          showToast('Panoda link bulunamadı');
+        }
+      } catch (_) {
+        urlInput.focus();
+        showToast('Kutuya dokunup "Yapıştır" de');
+      }
     };
 
     document.querySelectorAll('[data-tab]').forEach(btn => {
@@ -413,11 +652,11 @@
       };
     });
 
+    document.querySelectorAll('[data-simple]').forEach(btn => {
+      btn.onclick = () => syncModeUI(btn.dataset.simple === 'audio' ? 'mp3_320' : 'video_1080');
+    });
     document.querySelectorAll('[data-mode]').forEach(btn => {
-      btn.onclick = () => {
-        state.mode = btn.dataset.mode;
-        document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b === btn));
-      };
+      btn.onclick = () => syncModeUI(btn.dataset.mode);
     });
 
     document.querySelectorAll('[data-src]').forEach(btn => {
@@ -431,33 +670,11 @@
       };
     });
 
-    document.getElementById('btnPaste').onclick = async () => {
-      try {
-        const txt = await navigator.clipboard.readText();
-        if (txt) {
-          document.getElementById('urlInput').value = txt.trim();
-          runProbe();
-        }
-      } catch (_) {
-        showToast('Linki kutuya basılı tutup yapıştırabilirsin');
-      }
-    };
-
-    document.getElementById('btnClear').onclick = () => {
-      document.getElementById('urlInput').value = '';
-      document.getElementById('customName').value = '';
-      document.getElementById('probeBox').classList.add('hidden');
-      state.platform = 'universal';
-      applyPalette();
-    };
-
-    async function runProbe() {
-      const url = document.getElementById('urlInput').value.trim();
-      if (!url) return showToast('Önce bağlantı yapıştır');
-      document.getElementById('subText').textContent = 'Analiz ediliyor...';
-      const wakeTimer = setTimeout(() => {
-        document.getElementById('subText').textContent = 'Sunucu uyanıyor, birkaç saniye...';
-      }, 2500);
+    async function runProbe(silent = false) {
+      const url = urlInput.value.trim();
+      if (!url) return;
+      state.lastProbedUrl = url;
+      document.getElementById('subText').textContent = 'Önizleme getiriliyor...';
       try {
         const r = await fetch('/api/probe', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -465,44 +682,77 @@
         });
         const d = await r.json();
         if (d.ok) {
-          state.platform = d.platform || 'universal';
+          state.platform = d.platform || state.platform || 'universal';
           applyPalette();
-          document.getElementById('probeTitle').textContent = d.title || 'Medya';
+          document.getElementById('probeTitle').textContent = d.title || 'Medya hazır';
           document.getElementById('probeSummary').textContent = d.summary || d.platform_name || '';
           document.getElementById('probeThumb').src = d.thumbnail || '/static/icon.png';
           document.getElementById('probeBox').classList.remove('hidden');
           if (d.suggested_filename) document.getElementById('customName').value = d.suggested_filename;
-          document.getElementById('subText').textContent = d.summary || 'Hazır';
+          document.getElementById('subText').textContent = 'İndirmeye hazır ✓';
         } else {
-          showToast(d.error || 'Analiz başarısız');
-          document.getElementById('subText').textContent = 'Paylaş veya bağlantı yapıştır';
+          if (!silent) showToast(d.error || 'Önizleme alınamadı');
+          document.getElementById('subText').textContent = 'İndir butonuna basabilirsin';
         }
       } catch (_) {
-        showToast('Bağlantı hatası');
-        document.getElementById('subText').textContent = 'Paylaş veya bağlantı yapıştır';
-      } finally {
-        clearTimeout(wakeTimer);
+        document.getElementById('subText').textContent = 'Instagram, YouTube, TikTok, X, Reddit';
       }
     }
-    document.getElementById('btnProbe').onclick = runProbe;
+
+    function triggerBrowserDownload(href, filename) {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = filename || '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function renderPicker(d) {
+      const wrap = document.getElementById('pickerWrap');
+      const grid = document.getElementById('pickerGrid');
+      document.getElementById('pickerCount').textContent = `${(d.items || []).length} öğe`;
+      grid.innerHTML = '';
+      (d.items || []).forEach(it => {
+        const card = document.createElement('div');
+        card.className = 'picker-item';
+        card.innerHTML = `
+          <img src="${it.thumb || '/static/icon.png'}" alt="" />
+          <div class="picker-item-foot">
+            <span>#${it.index} ${it.type === 'video' ? 'Video' : 'Foto'}</span>
+            <button type="button" class="sm-pill accent">İndir</button>
+          </div>`;
+        card.querySelector('button').onclick = () => {
+          triggerBrowserDownload(it.download_url, it.filename);
+          showToast(`#${it.index} indiriliyor ✓`);
+        };
+        grid.appendChild(card);
+      });
+      wrap.classList.remove('hidden');
+    }
 
     async function startDownload(url, mode, customFilename = '') {
-      if (!url) return showToast('Önce bağlantı yapıştır');
+      if (!url) return showToast('Önce yukarıya bir link yapıştır');
       const btn = document.getElementById('btnDownload');
       const pWrap = document.getElementById('dlProgressWrap');
       const pText = document.getElementById('dlProgressText');
       const pPct = document.getElementById('dlProgressPct');
+      const pBar = document.getElementById('dlProgressBar');
+      const guide = document.getElementById('doneGuide');
+      document.getElementById('pickerWrap').classList.add('hidden');
+      guide.classList.add('hidden');
       btn.disabled = true;
       btn.textContent = 'Hazırlanıyor...';
       pWrap.classList.remove('hidden');
-      pText.textContent = 'Medya hazırlanıyor...';
+      pBar.classList.add('indet');
+      pBar.style.width = '18%';
+      pText.textContent = 'Bağlanılıyor...';
       pPct.textContent = '•••';
       const wakeTimer = setTimeout(() => {
-        pText.textContent = 'Sunucu uyanıyor / dönüştürülüyor...';
+        if (pPct.textContent === '•••') pText.textContent = 'Sunucu uyanıyor, birkaç saniye...';
       }, 3000);
-      showToast('Sunucuda hazırlanıyor, birkaç saniye bekle...');
       try {
-        const r = await fetch('/api/download', {
+        const r = await fetch('/api/download_stream', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             url, mode, custom_filename: customFilename,
@@ -510,10 +760,42 @@
             clip_end: document.getElementById('clipEnd').value.trim(),
           }),
         });
-        const d = await r.json();
-        if (d.ok && d.download_url) {
-          pText.textContent = 'İndirme başlıyor ✓';
-          pPct.textContent = '100%';
+        if (!r.ok || !r.body) throw new Error('stream_unavailable');
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        let finalRes = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const chunks = buf.split('\n\n');
+          buf = chunks.pop() || '';
+          for (const ch of chunks) {
+            const line = ch.split('\n').find(l => l.startsWith('data: '));
+            if (!line) continue;
+            try {
+              const ev = JSON.parse(line.slice(6));
+              if (ev.type === 'progress') {
+                pBar.classList.remove('indet');
+                pBar.style.width = `${Math.max(6, Math.min(100, ev.pct || 0))}%`;
+                pText.textContent = ev.detail ? `${ev.stage} (${ev.detail})` : (ev.stage || 'İşleniyor...');
+                pPct.textContent = `${ev.pct || 0}%`;
+              } else if (ev.type === 'done') {
+                finalRes = ev.result;
+              }
+            } catch (_) {}
+          }
+        }
+        const d = finalRes || { ok: false, error: 'Yanıt alınamadı' };
+        if (d.ok && d.kind === 'picker' && d.items && d.items.length) {
+          pBar.classList.remove('indet'); pBar.style.width = '100%'; pPct.textContent = '100%';
+          pText.textContent = `${d.items.length} öğe hazır ✓`;
+          renderPicker(d);
+          showToast(`${d.items.length} öğe hazır — aşağıdan indir ✓`);
+        } else if (d.ok && d.download_url) {
+          pBar.classList.remove('indet'); pBar.style.width = '100%'; pPct.textContent = '100%';
+          pText.textContent = 'İndirme başladı ✓';
           state.history.unshift({
             title: d.title || d.filename,
             url, mode, platform_name: d.platform_name || 'Mdcon',
@@ -521,13 +803,13 @@
           });
           state.history = state.history.slice(0, 40);
           localStorage.setItem('mdcon_web_hist', JSON.stringify(state.history));
-          showToast('İndirme başlıyor ✓');
-          const a = document.createElement('a');
-          a.href = d.download_url;
-          a.download = d.filename || '';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+          showToast('İndirme başladı ✓');
+          triggerBrowserDownload(d.download_url, d.filename);
+          const saveBtn = `<div style="margin-top:8px;"><a href="${d.download_url}" download="${d.filename || ''}" class="sm-pill accent" style="display:inline-block;text-decoration:none;">📥 Dosyayı Kaydet / Tekrar İndir</a></div>`;
+          guide.innerHTML = (isIOS
+            ? '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokun; iPhone\'da <strong>Dosyalar → İndirilenler</strong>\'e kaydolur (Galeri için <strong>Paylaş → Videoyu Kaydet</strong>).'
+            : '<strong>✓ Dosya hazır!</strong> Otomatik başlamazsa aşağıdaki butona dokunabilirsin.') + saveBtn;
+          guide.classList.remove('hidden');
         } else {
           showToast(d.error || 'İndirme başarısız');
         }
@@ -536,14 +818,14 @@
       } finally {
         clearTimeout(wakeTimer);
         btn.disabled = false;
-        btn.textContent = 'İndir';
-        setTimeout(() => pWrap.classList.add('hidden'), 1800);
+        syncModeUI(state.mode);
+        setTimeout(() => pWrap.classList.add('hidden'), 2000);
       }
     }
 
     document.getElementById('btnDownload').onclick = () => {
       startDownload(
-        document.getElementById('urlInput').value.trim(),
+        urlInput.value.trim(),
         state.mode,
         document.getElementById('customName').value.trim(),
       );
@@ -563,7 +845,7 @@
         const list = document.getElementById('searchList');
         list.innerHTML = '';
         if (!d.ok || !d.items || !d.items.length) {
-          list.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);font-size:13px;">${d.error || 'Sonuç bulunamadı.'}</div>`;
+          list.innerHTML = `<div class="card empty-state"><strong>Sonuç bulunamadı</strong>${d.error || 'Farklı bir kelimeyle tekrar deneyebilirsin.'}</div>`;
           return;
         }
         d.items.forEach(item => {
@@ -573,19 +855,17 @@
             <div class="search-top">
               <img src="${item.thumb || '/static/icon.png'}" alt="" />
               <div style="min-width:0;flex:1;">
-                <div style="font-size:13px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${item.title || ''}</div>
-                <div class="sub" style="margin-top:3px;">${item.meta || ''}</div>
+                <div style="font-size:13.5px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;">${item.title || ''}</div>
+                <div class="sub" style="margin-top:4px;">${item.meta || ''}</div>
               </div>
             </div>
             <div class="small-row">
               <button type="button" class="sm-pill accent" data-act="prev">▶ Dinle</button>
-              <button type="button" class="sm-pill accent" data-act="mp3">Ses MP3</button>
-              <button type="button" class="sm-pill" data-act="m4a">Ses M4A</button>
+              <button type="button" class="sm-pill accent" data-act="mp3">Ses (MP3)</button>
               <button type="button" class="sm-pill" data-act="vid">Video</button>
             </div>`;
           card.querySelector('[data-act="prev"]').onclick = () => playPreview(item.url, item.title);
           card.querySelector('[data-act="mp3"]').onclick = () => startDownload(item.url, 'mp3_320', '');
-          card.querySelector('[data-act="m4a"]').onclick = () => startDownload(item.url, 'm4a', '');
           card.querySelector('[data-act="vid"]').onclick = () => startDownload(item.url, 'video_1080', '');
           list.appendChild(card);
         });
@@ -630,17 +910,17 @@
       const box = document.getElementById('histList');
       box.innerHTML = '';
       if (!state.history.length) {
-        box.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);font-size:13px;">Henüz indirme yok.</div>';
+        box.innerHTML = '<div class="card empty-state"><strong>Henüz indirme yok</strong>İndirdiğin video ve müzikler burada listelenir.</div>';
         return;
       }
       state.history.forEach(h => {
         const c = document.createElement('div');
         c.className = 'card';
         c.innerHTML = `
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);margin-bottom:7px;">
             <span class="badge">${h.platform_name}</span><span>${h.date || ''}</span>
           </div>
-          <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">${h.title}</div>
+          <div style="font-size:13.5px;font-weight:700;margin-bottom:9px;line-height:1.35;">${h.title}</div>
           <div class="small-row"><button type="button" class="sm-pill accent">Tekrar İndir</button></div>`;
         c.querySelector('button').onclick = () => startDownload(h.url, h.mode || 'video_1080');
         box.appendChild(c);
@@ -653,12 +933,12 @@
       showToast('Geçmiş temizlendi');
     };
 
-    // Lightweight 60 FPS Ambient Particles
+    // Theme-Aware Lightweight 60 FPS Atmosphere Canvas
     const canvas = document.getElementById('fxCanvas');
     const ctx = canvas.getContext('2d');
     const pts = Array.from({ length: 34 }, () => ({
-      x: Math.random(), y: Math.random(), r: 1.5 + Math.random() * 3.2,
-      vy: 0.0005 + Math.random() * 0.0014, ph: Math.random() * 6.28,
+      x: Math.random(), y: Math.random(), r: 1.4 + Math.random() * 2.8,
+      vy: 0.00045 + Math.random() * 0.0013, ph: Math.random() * 6.28,
     }));
     function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
     window.addEventListener('resize', resize); resize();
@@ -667,23 +947,37 @@
       requestAnimationFrame(frame);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!state.fx) return;
-      tick += 0.015;
+      tick += 0.014;
       const cs = getComputedStyle(document.documentElement);
       const a1 = cs.getPropertyValue('--accent').trim();
       const a2 = cs.getPropertyValue('--accent2').trim();
+      const curTheme = THEMES.find(x => x.id === state.themeId) || THEMES[0];
+      const fxType = curTheme.fx || 'orbs';
       const w = canvas.width, h = canvas.height;
-      const g = ctx.createRadialGradient(w * 0.25, h * 0.12, 10, w * 0.25, h * 0.12, w * 0.8);
-      g.addColorStop(0, a1 + '30'); g.addColorStop(1, 'transparent');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
       pts.forEach((p, i) => {
-        p.y = (p.y - p.vy + 1) % 1;
-        const x = ((p.x + Math.sin(tick + p.ph) * 0.02 + 1) % 1) * w;
+        if (fxType === 'snow' || fxType === 'petals' || fxType === 'matrix') {
+          p.y = (p.y + p.vy * (fxType === 'matrix' ? 1.8 : 1.0)) % 1;
+        } else {
+          p.y = (p.y - p.vy + 1) % 1;
+        }
+        const drift = fxType === 'matrix' ? 0 : Math.sin(tick + p.ph) * 0.018;
+        const x = ((p.x + drift + 1) % 1) * w;
         const y = p.y * h;
-        ctx.fillStyle = (i % 2 === 0 ? a1 : a2) + '66';
-        ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = (i % 2 === 0 ? a1 : a2) + (fxType === 'snow' ? '88' : '66');
+        if (fxType === 'matrix') {
+          ctx.fillRect(x, y, 2, 10 + p.r * 3);
+        } else if (fxType === 'petals') {
+          ctx.save(); ctx.translate(x, y); ctx.rotate(tick + p.ph);
+          ctx.beginPath(); ctx.ellipse(0, 0, p.r * 1.6, p.r * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill();
+        }
       });
     }
     applyPalette();
+    syncModeUI('video_1080');
+    syncUrlActionBtn();
     frame();
 
     // iPhone Shortcuts / Direct ?url= Auto-Capture
@@ -692,11 +986,14 @@
         const sp = new URLSearchParams(window.location.search);
         const shared = (sp.get('url') || sp.get('u') || sp.get('link') || '').trim();
         if (shared && /^https?:\/\//i.test(shared)) {
-          document.getElementById('urlInput').value = shared;
+          urlInput.value = shared;
+          syncUrlActionBtn();
+          state.platform = detectPlatformLocal(shared);
+          applyPalette();
           const dlTab = document.querySelector('[data-tab="download"]');
           if (dlTab) dlTab.click();
           window.history.replaceState({}, document.title, window.location.pathname);
-          setTimeout(() => runProbe(), 250);
+          setTimeout(() => runProbe(true), 250);
         }
       } catch (_) {}
     })();
@@ -705,10 +1002,10 @@
     (function warmUpServer() {
       const sub = document.getElementById('subText');
       let done = false;
-      const t = setTimeout(() => { if (!done && sub.textContent === 'Paylaş veya bağlantı yapıştır') sub.textContent = 'Sunucu uyanıyor...'; }, 2200);
+      const t = setTimeout(() => { if (!done) sub.textContent = 'Sunucu uyanıyor...'; }, 2200);
       fetch('/api/health').then(() => {
         done = true; clearTimeout(t);
-        if (sub.textContent === 'Sunucu uyanıyor...') sub.textContent = 'Hazır • Bağlantı yapıştır';
+        if (sub.textContent === 'Sunucu uyanıyor...') sub.textContent = 'Instagram, YouTube, TikTok, X, Reddit';
       }).catch(() => { done = true; clearTimeout(t); });
     })();
   </script>
